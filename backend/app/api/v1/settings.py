@@ -64,8 +64,8 @@ def _list_recent_backups() -> list[BackupFileInfo]:
                     modified_at=datetime.fromtimestamp(st.st_mtime, tz=timezone.utc).replace(tzinfo=None),
                 )
             )
-    files.sort(key=lambda item: item.modified_at, reverse=True)
-    return files[:20]
+    files.sort(key=lambda item: (item.modified_at, item.filename), reverse=True)
+    return files[:120]
 
 
 @router.get("/settings", response_model=SystemSettingsOut)

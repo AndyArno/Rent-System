@@ -348,8 +348,8 @@
         </div>
 
         <div v-if="settingsData.recent_backups?.length" class="pt-3 border-t border-slate-100">
-          <div class="text-xs font-semibold text-slate-600 mb-2">服务器最近自动备份记录</div>
-          <div class="flex flex-wrap gap-2">
+          <div class="text-xs font-semibold text-slate-600 mb-2">服务器自动备份记录（保留 20 天内全部备份，更早按月永久保留 1 份）</div>
+          <div class="flex flex-wrap gap-2 max-h-44 overflow-y-auto">
             <span
               v-for="b in settingsData.recent_backups"
               :key="b.filename"
