@@ -20,7 +20,7 @@
    ..\.venv\Scripts\python.exe -m app.cli create-admin --username admin --display-name Admin
    ```
 4. 浏览器访问 `http://127.0.0.1:8080`。
-5. 修改前端后，在本机运行 `scripts\build_frontend.bat` 将静态产物编译至 `backend/app/static/` 并提交至私有 GitHub 仓库。
+5. 修改前端后，在本机运行 `scripts\build_frontend.bat` 将静态产物编译至 `backend/app/static/` 并提交至 GitHub 仓库。
 
 ## 生产部署（Debian 13 + systemd + Nginx + Cloudflare）
 
@@ -33,3 +33,9 @@
 4. 参考 `deploy/nginx-rent.conf` 配置子域名 Nginx 反代与 ACME ECC 证书，并在 Cloudflare 开启橙云代理（`Full Strict`，关闭 `Rocket Loader`）。
 5. 日常更新只需本地编译 `backend/app/static/` 推送 GitHub 后，在服务器执行 `sudo /opt/rent/deploy/update.sh`。
 6. 本地异地容灾备份：执行 `powershell -File scripts\pull_backup.ps1`。
+
+## 开源协议
+
+Copyright (c) 2026 AndyArno
+
+本项目基于 **[GNU Affero General Public License v3.0 (AGPL-3.0)](./LICENSE)** 开源发布。你可以自由学习、使用与修改本系统；但若基于本项目修改并对外分发或部署提供网络服务，须遵守 AGPL-3.0 条款公开完整修改后的源代码。
