@@ -1,0 +1,26 @@
+# 房租管理系统配置文件模板
+# 复制本文件为 config.yaml 并修改 secret_key 后使用（config.yaml 已在 .gitignore 中排除）
+
+# 用于签发 JWT 及 Fernet 加密外部 AI API Key 的高熵密钥（生产环境请用随机 32+ 字节字符串）
+# 可通过命令生成: python -c "import secrets; print(secrets.token_urlsafe(48))"
+secret_key: "CHANGE_ME_TO_A_STRONG_RANDOM_SECRET_KEY_AT_LEAST_32_CHARS"
+
+# SQLite 数据库文件路径（相对项目根目录或绝对路径）
+database_path: "data/data.db"
+
+# 每日备份目录（生产环境通常为 /opt/backups/rent）
+backup_dir: "data/backups"
+
+# 是否启用 HTTPS（生产环境经 Nginx/Cloudflare HTTPS 访问设为 true，本地 HTTP 调试设为 false）
+https_enabled: false
+
+# 监听地址与端口（生产环境严格绑定 127.0.0.1:8080）
+host: "127.0.0.1"
+port: 8080
+
+# 登录 Token 有效期
+access_token_expire_minutes: 30
+refresh_token_expire_days: 180
+
+# 日志级别 (INFO / DEBUG / WARNING)
+log_level: "INFO"

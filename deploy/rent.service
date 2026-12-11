@@ -1,0 +1,25 @@
+[Unit]
+Description=Rent Management System (FastAPI + SQLite)
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=simple
+User=rent
+Group=rent
+WorkingDirectory=/opt/rent/backend
+Environment=RENT_CONFIG_FILE=/opt/rent/config.yaml
+ExecStart=/opt/rent/.venv/bin/uvicorn app.main:app --host 127.0.0.1 --port 8080 --workers 1 --proxy-headers --forwarded-allow-ips=127.0.0.1
+Restart=on-failure
+RestartSec=3
+
+# Resource & Security Hardening (2 GiB VPS)
+MemoryMax=256M
+NoNewPrivileges=true
+PrivateTmp=yes
+ProtectSystem=strict
+ProtectHome=true
+ReadWritePaths=/opt/rent/data /opt/backups/rent
+
+[Install]
+WantedBy=multi-user.target

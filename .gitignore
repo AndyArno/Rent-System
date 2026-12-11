@@ -1,0 +1,42 @@
+# Runtime data & database (NEVER commit)
+data/
+*.db
+*.db-wal
+*.db-shm
+*.sqlite
+*.sqlite3
+
+# Local secrets & environment config
+config.yaml
+.env
+.env.*
+
+# Python
+.venv/
+venv/
+__pycache__/
+*.py[cod]
+*$py.class
+.pytest_cache/
+.coverage
+htmlcov/
+
+# Node / Frontend build cache (backend/app/static/ IS intentionally tracked)
+frontend/node_modules/
+frontend/dist/
+npm-debug.log*
+
+# OS / IDE
+.DS_Store
+Thumbs.db
+.vscode/
+.idea/
+*.log
+
+# Development documentation & test scripts (local only, never upload to Git)
+docs/
+backend/tests/
+backend/pytest.ini
+frontend/src/**/*.test.*
+frontend/src/**/*.spec.*
+frontend/vitest.config.*
