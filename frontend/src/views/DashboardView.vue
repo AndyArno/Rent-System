@@ -267,10 +267,11 @@
     <template v-else-if="sheet">
       <!-- Desktop Excel-like Wide Table + Excel-style Fixed Bottom Status Bar -->
       <div class="hidden md:flex md:flex-col flex-1 min-h-[380px] bg-white rounded-2xl border-2 border-slate-400/90 shadow-card overflow-hidden">
-        <div class="flex-1 min-h-0 overflow-auto ledger-scroll">
+        <div ref="tableScrollEl" class="flex-1 min-h-0 overflow-auto ledger-scroll">
           <table
+            ref="ledgerTableEl"
             class="w-full text-base text-center whitespace-nowrap ledger-table"
-            :style="{ zoom: Number((tableZoom * BASE_TABLE_SCALE).toFixed(3)) }"
+            :style="{ zoom: effectiveZoom }"
           >
             <thead>
               <tr class="text-ink font-bold">
@@ -590,7 +591,7 @@
             <button
               type="button"
               class="min-w-[72px] px-2.5 h-7 rounded-lg border border-slate-300 bg-white hover:bg-slate-100 text-xs font-mono font-semibold text-ink inline-flex items-center justify-between gap-1.5 transition-colors"
-              title="点击选择预设缩放比例"
+              title="点击选择缩放比例（100% 为自适应完整显示所有列）"
               @click.stop="zoomMenuOpen = !zoomMenuOpen"
             >
               <span>{{ Math.round(tableZoom * 100) }}%</span>
@@ -608,7 +609,7 @@
             <!-- Upward Zoom Preset Popover -->
             <div
               v-if="zoomMenuOpen"
-              class="absolute bottom-9 left-16 z-40 w-32 bg-white border border-slate-200 rounded-xl shadow-lg py-1"
+              class="absolute bottom-9 left-16 z-40 w-36 bg-white border border-slate-200 rounded-xl shadow-lg py-1"
               @click.stop
             >
               <button
@@ -620,7 +621,7 @@
                 @click="selectZoomPreset(preset)"
               >
                 <span>{{ Math.round(preset * 100) }}%</span>
-                <span v-if="preset === 1" class="text-[11px] text-slate-600 font-sans">默认</span>
+                <span v-if="preset === 1" class="text-[11px] text-slate-600 font-sans">自适应</span>
               </button>
             </div>
           </div>
@@ -794,10 +795,11 @@
 </template>
 
 <script setup>
-import { computed, nextTick, onMounted, onUnmounted, reactive, ref } from 'vue'
+import { computed, nextTick, onMounted, onUnmounted, reactive, ref, watch } from 'vue'
 import { useRouter } from 'vue-router'
 import { apiDownload, apiRequest, authState } from '@/api/client'
 import WeChatNoticeModal from '@/components/WeChatNoticeModal.vue'
+import { useAdaptiveTableZoom } from '@/utils/adaptiveTableZoom'
 import { pickInitialBuilding, saveSelectedBuildingId } from '@/utils/userPrefs'
 import {
   formatMoneyCents,
@@ -812,35 +814,33 @@ import {
 const router = useRouter()
 const now = new Date()
 
-const ZOOM_STORAGE_KEY = 'rent_dashboard_table_zoom_v2'
-const BASE_TABLE_SCALE = 1.2
-const zoomPresets = [0.75, 0.9, 1.0, 1.25, 1.5, 1.75, 2.0]
-const savedZoom = Number(localStorage.getItem(ZOOM_STORAGE_KEY) || '1')
-const tableZoom = ref(Number.isFinite(savedZoom) && savedZoom >= 0.7 && savedZoom <= 2.0 ? savedZoom : 1)
-const zoomMenuOpen = ref(false)
+const tableScrollEl = ref(null)
+const ledgerTableEl = ref(null)
 
-function setZoom(val) {
-  const clamped = Math.min(2.0, Math.max(0.7, Math.round(val * 100) / 100))
-  tableZoom.value = clamped
-  try {
-    localStorage.setItem(ZOOM_STORAGE_KEY, String(clamped))
-  } catch {
-    // ignore storage errors
-  }
-}
+// Inline Excel-like direct cell editing state (referenced by adaptive zoom pause guard)
+const inlineEdit = reactive({
+  roomId: null,
+  field: null,
+  value: '',
+  initialValue: '',
+  saving: false,
+})
 
-function adjustZoom(delta) {
-  setZoom(tableZoom.value + delta)
-}
-
-function selectZoomPreset(preset) {
-  setZoom(preset)
-  zoomMenuOpen.value = false
-}
-
-function closeZoomMenu() {
-  zoomMenuOpen.value = false
-}
+const {
+  tableZoom,
+  effectiveZoom,
+  zoomPresets,
+  zoomMenuOpen,
+  adjustZoom,
+  selectZoomPreset,
+  closeZoomMenu,
+  scheduleMeasure,
+} = useAdaptiveTableZoom({
+  storageKey: 'rent_dashboard_table_zoom_v3',
+  scrollContainerRef: tableScrollEl,
+  tableRef: ledgerTableEl,
+  shouldPause: () => inlineEdit.roomId !== null,
+})
 
 const buildings = ref([])
 const selectedBuildingId = ref(null)
@@ -1014,13 +1014,6 @@ async function handleToggleRoundDisplay() {
 }
 
 // Inline Excel-like direct cell editing + In-app unlock confirmation modal
-const inlineEdit = reactive({
-  roomId: null,
-  field: null,
-  value: '',
-  initialValue: '',
-  saving: false,
-})
 const inlineInputEl = ref(null)
 
 const unlockModal = reactive({
@@ -1508,6 +1501,14 @@ async function copyWeChatBill(r) {
     window.prompt('请长按复制以下微信账单：', text)
   }
 }
+
+watch(
+  [sheet, selectedFloor, occupancyFilter, payFilter, searchText, roundDisplay],
+  () => {
+    scheduleMeasure()
+  },
+  { flush: 'post' }
+)
 
 onMounted(async () => {
   window.addEventListener('click', closeZoomMenu)
