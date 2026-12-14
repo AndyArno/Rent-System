@@ -1,5 +1,5 @@
 <template>
-  <div class="flex flex-col gap-3 desktop-viewport-lock">
+  <div class="flex flex-col gap-3" :class="{ 'desktop-viewport-lock': !isMobile }">
     <!-- Top 4 KPI Cards -->
     <div class="shrink-0 grid grid-cols-2 lg:grid-cols-4 gap-3">
       <div class="ui-card px-3.5 sm:px-4 py-3">
@@ -96,7 +96,7 @@
     </div>
 
     <!-- Mobile Quick Bar (collapsible filters so room cards show immediately above the fold) -->
-    <div class="md:hidden shrink-0 ui-card px-3 py-2 flex items-center justify-between gap-2">
+    <div v-if="isMobile" class="shrink-0 ui-card px-3 py-2 flex items-center justify-between gap-2">
       <div class="flex items-center gap-1.5 min-w-0">
         <select
           v-model="selectedBuildingId"
@@ -119,7 +119,7 @@
     <!-- Toolbar: Row 1 = Filters & Right-pinned Action Buttons; Row 2 = Dedicated Large Floor Pills -->
     <div
       class="shrink-0 ui-card px-3.5 py-2.5 space-y-2.5"
-      :class="mobileFiltersOpen ? 'block' : 'hidden md:block'"
+      :class="!isMobile || mobileFiltersOpen ? 'block' : 'hidden'"
     >
       <div class="flex flex-col lg:flex-row lg:items-center justify-between gap-2.5">
         <!-- Left Filters -->
@@ -266,7 +266,7 @@
 
     <template v-else-if="sheet">
       <!-- Desktop Excel-like Wide Table + Excel-style Fixed Bottom Status Bar -->
-      <div class="hidden md:flex md:flex-col flex-1 min-h-[380px] bg-white rounded-2xl border-2 border-slate-400/90 shadow-card overflow-hidden">
+      <div v-if="!isMobile" class="flex flex-col flex-1 min-h-[380px] bg-white rounded-2xl border-2 border-slate-400/90 shadow-card overflow-hidden">
         <div ref="tableScrollEl" class="flex-1 min-h-0 overflow-auto ledger-scroll">
           <table
             ref="ledgerTableEl"
@@ -648,7 +648,7 @@
       </div>
 
       <!-- Mobile Card Stream -->
-      <div class="md:hidden space-y-3">
+      <div v-else class="space-y-3">
         <div
           v-for="r in displayRows"
           :key="`mob_${r.room_id}`"
@@ -800,6 +800,7 @@ import { useRouter } from 'vue-router'
 import { apiDownload, apiRequest, authState } from '@/api/client'
 import WeChatNoticeModal from '@/components/WeChatNoticeModal.vue'
 import { useAdaptiveTableZoom } from '@/utils/adaptiveTableZoom'
+import { useDeviceLayout } from '@/utils/device'
 import { pickInitialBuilding, saveSelectedBuildingId } from '@/utils/userPrefs'
 import {
   formatMoneyCents,
@@ -813,6 +814,7 @@ import {
 
 const router = useRouter()
 const now = new Date()
+const { isMobile } = useDeviceLayout()
 
 const tableScrollEl = ref(null)
 const ledgerTableEl = ref(null)

@@ -62,10 +62,14 @@
     </div>
 
     <!-- Workspace: Left Floor-Grouped Room Picker + Right True A4 Paginated Preview -->
-    <div class="flex-1 flex flex-col md:flex-row min-h-0 print:block">
+    <div
+      class="flex-1 flex min-h-0 print:block"
+      :class="isMobile ? 'flex-col' : 'flex-row'"
+    >
       <!-- Left Sidebar: Floor-grouped Room Selector (hidden when printing) -->
       <aside
-        class="no-print w-full md:w-72 lg:w-80 shrink-0 bg-white border-b md:border-b-0 md:border-r border-slate-200 flex flex-col md:sticky md:top-[61px] md:h-[calc(100vh-61px)]"
+        class="no-print shrink-0 bg-white border-slate-200 flex flex-col"
+        :class="isMobile ? 'w-full border-b' : 'w-72 lg:w-80 border-r sticky top-[61px] h-[calc(100vh-61px)]'"
       >
         <div class="px-3.5 py-3 border-b border-slate-200 flex flex-wrap items-center justify-between gap-2 shrink-0 bg-slate-50/60">
           <div class="min-w-0">
@@ -310,6 +314,7 @@ import { computed, onMounted, onUnmounted, ref, watch } from 'vue'
 import { useRoute } from 'vue-router'
 import { apiRequest } from '@/api/client'
 import WeChatNoticeModal from '@/components/WeChatNoticeModal.vue'
+import { useDeviceLayout } from '@/utils/device'
 import {
   formatMoneyCents,
   formatReadingX10,
@@ -318,6 +323,7 @@ import {
 } from '@/utils/format'
 
 const route = useRoute()
+const { isMobile } = useDeviceLayout()
 const now = new Date()
 
 const buildingId = ref(Number(route.query.building_id || 0))

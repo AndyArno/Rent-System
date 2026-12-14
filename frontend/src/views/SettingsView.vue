@@ -8,8 +8,9 @@
         </p>
       </div>
       <RouterLink
+        v-if="isMobile"
         to="/audit-logs"
-        class="md:hidden ui-btn-secondary px-3.5 py-2 text-sm"
+        class="ui-btn-secondary px-3.5 py-2 text-sm"
       >
         查看操作记录
       </RouterLink>
@@ -555,8 +556,10 @@ import { apiDownload, apiRequest, authState, clearAuthSession, setAuthSession } 
 import WeChatNoticeModal from '@/components/WeChatNoticeModal.vue'
 import { isWeChatBrowser } from '@/utils/format'
 import { pickInitialBuilding } from '@/utils/userPrefs'
+import { useDeviceLayout } from '@/utils/device'
 
 const router = useRouter()
+const { isMobile } = useDeviceLayout()
 const now = new Date()
 const isAdmin = computed(() => authState.user?.role === 'admin')
 

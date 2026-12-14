@@ -1,5 +1,5 @@
 <template>
-  <div class="flex flex-col gap-3 desktop-viewport-lock">
+  <div class="flex flex-col gap-3" :class="{ 'desktop-viewport-lock': !isMobile }">
     <!-- Top Bar -->
     <div class="shrink-0 flex flex-wrap items-center justify-between gap-3">
       <div class="flex items-center gap-3">
@@ -116,8 +116,8 @@
     </div>
 
     <template v-else-if="sheet">
-      <!-- Desktop Table (>= 768px) + Fixed Bottom Zoom Status Bar -->
-      <div class="hidden md:flex md:flex-col flex-1 min-h-[380px] bg-white rounded-2xl border-2 border-slate-400/90 shadow-card overflow-hidden">
+      <!-- Desktop Table + Fixed Bottom Zoom Status Bar -->
+      <div v-if="!isMobile" class="flex flex-col flex-1 min-h-[380px] bg-white rounded-2xl border-2 border-slate-400/90 shadow-card overflow-hidden">
         <div ref="tableScrollEl" class="flex-1 min-h-0 overflow-auto ledger-scroll">
           <table
             ref="ledgerTableEl"
@@ -334,8 +334,8 @@
         </div>
       </div>
 
-      <!-- Mobile Cards (< 768px) -->
-      <div class="md:hidden space-y-3">
+      <!-- Mobile Cards -->
+      <div v-else class="space-y-3">
         <div
           v-for="row in filteredRows"
           :key="row.room_id"
@@ -672,6 +672,7 @@
 import { computed, onBeforeUpdate, onMounted, onUnmounted, reactive, ref, watch } from 'vue'
 import { apiRequest, authState } from '@/api/client'
 import { useAdaptiveTableZoom } from '@/utils/adaptiveTableZoom'
+import { useDeviceLayout } from '@/utils/device'
 import { pickInitialBuilding, saveSelectedBuildingId } from '@/utils/userPrefs'
 import {
   formatMoneyCents,
@@ -687,6 +688,7 @@ import {
 } from '@/utils/offlineQueue'
 
 const now = new Date()
+const { isMobile } = useDeviceLayout()
 
 const tableScrollEl = ref(null)
 const ledgerTableEl = ref(null)

@@ -4,9 +4,10 @@
       <RouterView />
     </template>
     <div v-else class="flex min-h-screen">
-      <!-- Desktop Sidebar (>= 768px) -->
+      <!-- Desktop Sidebar -->
       <aside
-        class="no-print hidden md:flex md:flex-col w-52 lg:w-56 bg-white border-r border-slate-200/90 fixed inset-y-0 left-0 z-20 shadow-[1px_0_8px_rgba(15,23,42,0.03)] overflow-y-auto"
+        v-if="!isMobile"
+        class="no-print flex flex-col w-52 lg:w-56 bg-white border-r border-slate-200/90 fixed inset-y-0 left-0 z-20 shadow-[1px_0_8px_rgba(15,23,42,0.03)] overflow-y-auto"
       >
         <!-- Brand Header -->
         <div class="px-4 py-4 border-b border-slate-100">
@@ -101,10 +102,14 @@
       </aside>
 
       <!-- Main Workspace -->
-      <main class="flex-1 md:ml-52 lg:ml-56 pb-20 md:pb-3 min-w-0 md:min-h-screen">
+      <main
+        class="flex-1 min-w-0"
+        :class="isMobile ? 'pb-20' : 'ml-52 lg:ml-56 pb-3 min-h-screen'"
+      >
         <!-- Mobile Top User Bar -->
         <header
-          class="no-print md:hidden sticky top-0 z-20 bg-white/95 backdrop-blur-sm border-b border-slate-200 px-4 py-2.5 flex items-center justify-between shadow-[0_1px_2px_rgba(15,23,42,0.03)]"
+          v-if="isMobile"
+          class="no-print sticky top-0 z-20 bg-white/95 backdrop-blur-sm border-b border-slate-200 px-4 py-2.5 flex items-center justify-between shadow-[0_1px_2px_rgba(15,23,42,0.03)]"
         >
           <div class="flex items-center gap-2">
             <div class="w-7 h-7 rounded-lg bg-gradient-to-br from-brand to-blue-600 text-white flex items-center justify-center">
@@ -126,9 +131,10 @@
         </div>
       </main>
 
-      <!-- Mobile Bottom Navigation (< 768px) -->
+      <!-- Mobile Bottom Navigation -->
       <nav
-        class="no-print md:hidden fixed bottom-0 inset-x-0 bg-white/95 backdrop-blur-sm border-t border-slate-200 z-30 grid grid-cols-5 h-16 shadow-[0_-2px_10px_rgba(15,23,42,0.05)]"
+        v-if="isMobile"
+        class="no-print fixed bottom-0 inset-x-0 bg-white/95 backdrop-blur-sm border-t border-slate-200 z-30 grid grid-cols-5 h-16 shadow-[0_-2px_10px_rgba(15,23,42,0.05)]"
       >
         <RouterLink
           v-for="item in mobileNavItems"
@@ -175,8 +181,10 @@
 import { computed } from 'vue'
 import { useRoute } from 'vue-router'
 import { authState } from '@/api/client'
+import { useDeviceLayout } from '@/utils/device'
 
 const route = useRoute()
+const { isMobile } = useDeviceLayout()
 
 const hideChrome = computed(() => Boolean(route.meta?.hideChrome || route.meta?.public))
 
