@@ -64,6 +64,7 @@ class MonthlySheetOut(BaseModel):
     rows: list[BillRowOut]
     checkout_rows: list[BillRowOut]
     exact_total_cents: int
+    vacant_clearable_reading_count: int = 0
 
 
 class ReadingItemIn(BaseModel):
@@ -89,6 +90,18 @@ class BatchReadingsRequest(BaseModel):
 class BatchReadingsResponse(BaseModel):
     updated_count: int
     rows: list[BillRowOut]
+    cascade_notices: list[dict[str, Any]] = Field(default_factory=list)
+
+
+class ClearMonthReadingsRequest(BaseModel):
+    building_id: int
+    year: int = Field(..., ge=2000, le=2100)
+    month: int = Field(..., ge=1, le=12)
+
+
+class ClearMonthReadingsResponse(BaseModel):
+    cleared_count: int
+    skipped_paid_count: int
     cascade_notices: list[dict[str, Any]] = Field(default_factory=list)
 
 

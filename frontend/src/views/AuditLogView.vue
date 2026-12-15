@@ -67,6 +67,7 @@
         <option value="">全部操作类型</option>
         <option value="update_reading">抄表改动</option>
         <option value="batch_update_reading">批量抄表</option>
+        <option value="clear_month_readings">清空水电</option>
         <option value="meter_reset">换表/改底数</option>
         <option value="toggle_paid">单户收款</option>
         <option value="batch_toggle_paid">批量收款/未收</option>
@@ -290,6 +291,7 @@ const totalPages = computed(() => Math.max(1, Math.ceil(total.value / pageSize))
 const ACTION_META = {
   update_reading: { label: '抄表', cls: 'bg-sky-50 text-sky-700' },
   batch_update_reading: { label: '批量抄表', cls: 'bg-sky-50 text-sky-700' },
+  clear_month_readings: { label: '清空水电', cls: 'bg-rose-50 text-danger' },
   meter_reset: { label: '改底数', cls: 'bg-amber-50 text-amber-800' },
   toggle_paid: { label: '收款', cls: 'bg-emerald-50 text-ok' },
   batch_toggle_paid: { label: '批量收款', cls: 'bg-emerald-50 text-ok' },
@@ -449,7 +451,11 @@ function formatBatchItemText(bi) {
   if (bi.changes && typeof bi.changes === 'object') {
     for (const [k, v] of Object.entries(bi.changes)) {
       if (v && typeof v === 'object' && 'new' in v) {
-        parts.push(`${FIELD_LABELS[k] || k}:${formatFieldVal(k, v.new)}`)
+        if ('old' in v && v.old !== null && v.old !== undefined && v.new === null) {
+          parts.push(`${FIELD_LABELS[k] || k}:${formatFieldVal(k, v.old)}→空`)
+        } else {
+          parts.push(`${FIELD_LABELS[k] || k}:${formatFieldVal(k, v.new)}`)
+        }
       }
     }
   }

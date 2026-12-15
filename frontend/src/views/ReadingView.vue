@@ -21,6 +21,21 @@
           <span>{{ importReview.loading ? '解析文件中...' : '文件导入读数' }}</span>
           <input type="file" accept=".csv,.xlsx" class="hidden" :disabled="importReview.loading" @change="handleCsvImport" />
         </label>
+        <button
+          type="button"
+          :disabled="clearBtnDisabled"
+          class="px-3.5 py-2 rounded-xl border border-danger/70 text-danger bg-white font-semibold hover:bg-red-50 transition-colors tap-target flex items-center gap-1.5 disabled:opacity-45 disabled:cursor-not-allowed disabled:hover:bg-white"
+          @click="openClearMonthModal"
+        >
+          <svg class="w-4 h-4 shrink-0" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+            <polyline points="3 6 5 6 21 6" />
+            <path d="M19 6l-1 14a2 2 0 0 1-2 2H8a2 2 0 0 1-2-2L5 6" />
+            <path d="M10 11v6" />
+            <path d="M14 11v6" />
+            <path d="M9 6V4a1 1 0 0 1 1-1h4a1 1 0 0 1 1 1v2" />
+          </svg>
+          <span>清除当月水电</span>
+        </button>
       </div>
     </div>
 
@@ -439,6 +454,93 @@
       </div>
     </div>
 
+    <!-- Clear Current Month Water & Electricity Secondary Confirmation Modal (Prominent Red Exclamation Warning) -->
+    <div
+      v-if="clearModal.open"
+      class="fixed inset-0 z-50 bg-slate-900/55 backdrop-blur-[2px] flex items-center justify-center p-4"
+      @click.self="!clearModal.submitting && closeClearMonthModal()"
+    >
+      <div class="bg-white rounded-2xl max-w-md w-full overflow-hidden shadow-2xl border-2 border-danger/80">
+        <div class="bg-red-50 border-b-2 border-red-200 px-6 py-5 flex items-center gap-4">
+          <div
+            class="w-14 h-14 rounded-2xl bg-danger text-white shadow-md shadow-danger/30 ring-4 ring-red-200/90 flex items-center justify-center shrink-0"
+            aria-hidden="true"
+          >
+            <svg class="w-9 h-9" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round">
+              <path d="M10.29 3.86L1.82 18a2 2 0 0 0 1.71 3h16.94a2 2 0 0 0 1.71-3L13.71 3.86a2 2 0 0 0-3.42 0z" />
+              <line x1="12" y1="8.5" x2="12" y2="13.5" />
+              <circle cx="12" cy="17.2" r="0.8" fill="currentColor" />
+            </svg>
+          </div>
+          <div class="min-w-0">
+            <div class="text-xs font-bold text-danger tracking-wide">高危操作警告</div>
+            <h3 class="text-xl font-bold text-ink mt-0.5">确认清除当月水电读数？</h3>
+          </div>
+        </div>
+
+        <div class="p-6 space-y-4">
+          <div class="rounded-xl bg-red-50/80 border-2 border-red-300 p-4 space-y-2.5 text-base text-ink leading-relaxed">
+            <div>
+              <span class="font-semibold text-slate-800">目标账期：</span>
+              <strong class="text-danger text-lg">【{{ currentBuildingName }}】{{ year }}年{{ month }}月</strong>
+              <span class="text-sm font-semibold text-slate-700 ml-1">（全楼范围）</span>
+            </div>
+
+            <template v-if="totalClearableCount > 0">
+              <div>
+                将清空
+                <strong class="text-danger text-lg tabular-nums mx-0.5">{{ totalClearableCount }} 户</strong>
+                未收款房间的<strong>「本月水表」</strong>与<strong>「本月电表」</strong>读数（上月底数保留不变，当月水电费将归零重算）。
+              </div>
+              <div
+                v-if="totalPaidReadingCount > 0"
+                class="pt-2 border-t border-red-200 text-sm font-bold text-amber-900"
+              >
+                🔒 另有 {{ totalPaidReadingCount }} 户已标记「已收」处于锁定保护状态，本次将自动跳过不予清除。
+              </div>
+            </template>
+
+            <div v-else class="font-semibold text-amber-900">
+              当月已录入水电的
+              <strong class="text-danger text-lg tabular-nums mx-0.5">{{ totalPaidReadingCount }} 户</strong>
+              均已标记「🔒 已收」锁定，暂无可清除的未收房间。如需清除，请先到「首页看板」将其切回「未收」。
+            </div>
+          </div>
+
+          <p class="text-sm font-semibold text-slate-800">
+            提示：清除后如发现误操作，可前往「操作记录」一键撤销恢复全部原读数。
+          </p>
+
+          <div
+            v-if="clearModal.errorMsg"
+            class="rounded-xl bg-red-50 border border-red-300 px-3.5 py-2.5 text-sm font-bold text-danger"
+          >
+            {{ clearModal.errorMsg }}
+          </div>
+        </div>
+
+        <div class="px-6 py-4 bg-slate-50 border-t border-slate-200 flex justify-end gap-3">
+          <button
+            type="button"
+            class="ui-btn-secondary px-5 py-2.5 text-base font-semibold tap-target"
+            :disabled="clearModal.submitting"
+            @click="closeClearMonthModal"
+          >
+            {{ totalClearableCount > 0 ? '取消' : '我知道了' }}
+          </button>
+          <button
+            v-if="totalClearableCount > 0"
+            type="button"
+            class="px-5 py-2.5 rounded-xl bg-danger hover:bg-rose-700 text-white text-base font-bold shadow-sm transition-colors tap-target disabled:opacity-50"
+            :disabled="clearModal.submitting"
+            @click="confirmClearMonthReadings"
+          >
+            {{ clearModal.submitting ? '正在清除...' : `确认清除（${totalClearableCount} 户）` }}
+          </button>
+        </div>
+      </div>
+    </div>
+
     <!-- Import Readings Editable Preview & Review Modal -->
     <div
       v-if="importReview.open"
@@ -682,6 +784,7 @@ import {
   parseReadingToX10,
 } from '@/utils/format'
 import {
+  clearOfflineMonthQueue,
   enqueueReadingUpdate,
   flushOfflineQueue,
   getOfflineQueueCount,
@@ -775,6 +878,99 @@ const recordedCount = computed(() =>
     (r) => r.bill_type === 'monthly' && (r.water_end_x10 !== null || r.elec_end_x10 !== null)
   ).length
 )
+
+const currentBuildingName = computed(
+  () =>
+    buildings.value.find((b) => b.id === selectedBuildingId.value)?.name ||
+    sheet.value?.building_name ||
+    ''
+)
+
+const totalClearableCount = computed(() => {
+  const rows = sheet.value?.rows || []
+  const visibleClearable = rows.filter(
+    (r) => !r.is_paid && (r.water_end_x10 !== null || r.elec_end_x10 !== null)
+  ).length
+  const hiddenVacantClearable = includeVacant.value
+    ? 0
+    : Number(sheet.value?.vacant_clearable_reading_count || 0)
+  return visibleClearable + hiddenVacantClearable
+})
+
+const totalPaidReadingCount = computed(() =>
+  (sheet.value?.rows || []).filter(
+    (r) => r.is_paid && (r.water_end_x10 !== null || r.elec_end_x10 !== null)
+  ).length
+)
+
+const clearBtnDisabled = computed(
+  () =>
+    loading.value ||
+    !sheet.value ||
+    sheet.value.month_mode === 'future_readonly' ||
+    (totalClearableCount.value === 0 && totalPaidReadingCount.value === 0)
+)
+
+const clearModal = reactive({
+  open: false,
+  submitting: false,
+  errorMsg: '',
+})
+
+function openClearMonthModal() {
+  if (clearBtnDisabled.value) return
+  clearModal.errorMsg = ''
+  clearModal.open = true
+}
+
+function closeClearMonthModal() {
+  if (clearModal.submitting) return
+  clearModal.open = false
+  clearModal.errorMsg = ''
+}
+
+async function confirmClearMonthReadings() {
+  if (!selectedBuildingId.value || clearModal.submitting || totalClearableCount.value === 0) return
+  clearModal.submitting = true
+  clearModal.errorMsg = ''
+  try {
+    const res = await apiRequest('/api/v1/bills/clear-readings', {
+      method: 'POST',
+      body: {
+        building_id: selectedBuildingId.value,
+        year: year.value,
+        month: month.value,
+      },
+    })
+    for (const k of Object.keys(unlockedStart)) {
+      unlockedStart[k] = false
+    }
+    offlineCount.value = clearOfflineMonthQueue(
+      selectedBuildingId.value,
+      year.value,
+      month.value
+    )
+    clearModal.open = false
+    saveStatusText.value = ''
+
+    let msg = `已清除 ${currentBuildingName.value} ${year.value}.${month.value} 共 ${res.cleared_count} 户当月水电读数（可在「操作记录」一键撤销）`
+    if (res.skipped_paid_count > 0) {
+      msg += `；已自动保护跳过已收锁定 ${res.skipped_paid_count} 户`
+    }
+    if (res.cascade_notices?.length) {
+      msg += `；${res.cascade_notices.map((n) => n.message).join('；')}`
+    }
+    bannerMsg.value = msg
+    bannerType.value = res.cascade_notices?.some((n) => n.type === 'next_month_paid_locked')
+      ? 'error'
+      : 'ok'
+    await loadSheet()
+  } catch (err) {
+    clearModal.errorMsg = err.detail || '清除当月水电读数失败，请重试'
+  } finally {
+    clearModal.submitting = false
+  }
+}
 
 function isRowLocked(row) {
   return Boolean(row.is_paid || sheet.value?.month_mode === 'future_readonly')

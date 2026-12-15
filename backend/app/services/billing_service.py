@@ -22,6 +22,8 @@ from app.schemas.billing import (
     BatchReadingsResponse,
     BillAdjustRequest,
     BillRowOut,
+    ClearMonthReadingsRequest,
+    ClearMonthReadingsResponse,
     DashboardSummaryOut,
     MonthlySheetOut,
     PayStatusRequest,
@@ -427,6 +429,11 @@ def get_monthly_sheet(
     exact_total = sum(r.total_cents for r in rows_out if r.bill_type == "monthly") + sum(
         c.total_cents for c in checkout_out
     )
+    vacant_clearable_count = sum(
+        1
+        for b in vacant_bill_by_room.values()
+        if (not b.is_paid) and (b.water_end_x10 is not None or b.elec_end_x10 is not None)
+    )
 
     return MonthlySheetOut(
         building_id=building.id,
@@ -444,6 +451,7 @@ def get_monthly_sheet(
         rows=rows_out,
         checkout_rows=checkout_out,
         exact_total_cents=exact_total,
+        vacant_clearable_reading_count=vacant_clearable_count,
     )
 
 
@@ -697,8 +705,29 @@ def _cascade_next_month(
         )
     )
     if next_bill is not None:
-        w_need = water_changed and (not next_bill.water_meter_reset) and new_water_end_x10 is not None
-        e_need = elec_changed and (not next_bill.elec_meter_reset) and new_elec_end_x10 is not None
+        resolved_w_start: int | None = new_water_end_x10
+        resolved_e_start: int | None = new_elec_end_x10
+        if (water_changed and new_water_end_x10 is None) or (elec_changed and new_elec_end_x10 is None):
+            db.flush()
+            next_lease = db.get(Lease, next_bill.lease_id) if next_bill.lease_id else None
+            fb_w, fb_e = _resolve_start_readings_for_lease(db, room, next_lease, ny, nm)
+            if new_water_end_x10 is None:
+                resolved_w_start = fb_w
+            if new_elec_end_x10 is None:
+                resolved_e_start = fb_e
+
+        w_need = (
+            water_changed
+            and (not next_bill.water_meter_reset)
+            and resolved_w_start is not None
+            and resolved_w_start != next_bill.water_start_x10
+        )
+        e_need = (
+            elec_changed
+            and (not next_bill.elec_meter_reset)
+            and resolved_e_start is not None
+            and resolved_e_start != next_bill.elec_start_x10
+        )
         if w_need or e_need:
             if next_bill.is_paid:
                 notices.append(
@@ -713,9 +742,9 @@ def _cascade_next_month(
                 )
             else:
                 if w_need:
-                    next_bill.water_start_x10 = new_water_end_x10
+                    next_bill.water_start_x10 = resolved_w_start
                 if e_need:
-                    next_bill.elec_start_x10 = new_elec_end_x10
+                    next_bill.elec_start_x10 = resolved_e_start
                 recalculate_bill_fields(next_bill)
                 next_bill.version = int(next_bill.version) + 1
                 db.add(next_bill)
@@ -732,21 +761,55 @@ def _cascade_next_month(
 
     # Sync rooms.last_*_reading_x10 if no strictly later month has a recorded end reading
     after_cond = or_(Bill.year > year, and_(Bill.year == year, Bill.month > month))
-    if water_changed and new_water_end_x10 is not None:
+    if water_changed:
+        db.flush()
         later_w = db.scalar(
             select(Bill.id).where(Bill.room_id == room.id, Bill.water_end_x10.is_not(None), after_cond).limit(1)
         )
         if later_w is None:
-            room.last_water_reading_x10 = new_water_end_x10
-            db.add(room)
+            if new_water_end_x10 is not None:
+                room.last_water_reading_x10 = new_water_end_x10
+                db.add(room)
+            else:
+                prev_w = db.scalar(
+                    select(Bill.water_end_x10)
+                    .where(Bill.room_id == room.id, Bill.water_end_x10.is_not(None))
+                    .order_by(Bill.year.desc(), Bill.month.desc(), Bill.id.desc())
+                    .limit(1)
+                )
+                if prev_w is not None:
+                    room.last_water_reading_x10 = int(prev_w)
+                else:
+                    active_le = db.scalar(
+                        select(Lease).where(Lease.room_id == room.id, Lease.is_active.is_(True)).limit(1)
+                    )
+                    room.last_water_reading_x10 = int(active_le.initial_water_reading_x10) if active_le else None
+                db.add(room)
 
-    if elec_changed and new_elec_end_x10 is not None:
+    if elec_changed:
+        db.flush()
         later_e = db.scalar(
             select(Bill.id).where(Bill.room_id == room.id, Bill.elec_end_x10.is_not(None), after_cond).limit(1)
         )
         if later_e is None:
-            room.last_electricity_reading_x10 = new_elec_end_x10
-            db.add(room)
+            if new_elec_end_x10 is not None:
+                room.last_electricity_reading_x10 = new_elec_end_x10
+                db.add(room)
+            else:
+                prev_e = db.scalar(
+                    select(Bill.elec_end_x10)
+                    .where(Bill.room_id == room.id, Bill.elec_end_x10.is_not(None))
+                    .order_by(Bill.year.desc(), Bill.month.desc(), Bill.id.desc())
+                    .limit(1)
+                )
+                if prev_e is not None:
+                    room.last_electricity_reading_x10 = int(prev_e)
+                else:
+                    active_le = db.scalar(
+                        select(Lease).where(Lease.room_id == room.id, Lease.is_active.is_(True)).limit(1)
+                    )
+                    room.last_electricity_reading_x10 = int(active_le.initial_elec_reading_x10) if active_le else None
+                db.add(room)
 
     return notices
 
@@ -969,6 +1032,113 @@ def batch_update_readings(
     return BatchReadingsResponse(
         updated_count=len(updated_rows),
         rows=updated_rows,
+        cascade_notices=all_notices,
+    )
+
+
+def clear_month_readings(
+    db: Session,
+    payload: ClearMonthReadingsRequest,
+    user: User,
+    ip_address: str | None = None,
+) -> ClearMonthReadingsResponse:
+    building = db.get(Building, payload.building_id)
+    if building is None:
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail={"code": "BUILDING_NOT_FOUND", "detail": "楼栋不存在"},
+        )
+
+    month_mode = _assert_writable_month(db, building.id, payload.year, payload.month)
+
+    pairs = db.execute(
+        select(Bill, Room)
+        .join(Room, Bill.room_id == Room.id)
+        .where(
+            Bill.building_id == building.id,
+            Bill.year == payload.year,
+            Bill.month == payload.month,
+            Bill.bill_type.in_(("monthly", "vacant_record")),
+        )
+        .order_by(Room.sort_order.asc(), Room.id.asc(), Bill.id.asc())
+    ).all()
+
+    skipped_paid_count = 0
+    all_notices: list[dict[str, Any]] = []
+    cleared_items: list[dict[str, Any]] = []
+
+    for bill, room in pairs:
+        if bill.water_end_x10 is None and bill.elec_end_x10 is None:
+            continue
+        if bill.is_paid:
+            skipped_paid_count += 1
+            continue
+
+        changes: dict[str, Any] = {}
+        water_changed = False
+        elec_changed = False
+
+        if bill.water_end_x10 is not None:
+            changes["water_end_x10"] = {"old": bill.water_end_x10, "new": None}
+            bill.water_end_x10 = None
+            water_changed = True
+
+        if bill.elec_end_x10 is not None:
+            changes["elec_end_x10"] = {"old": bill.elec_end_x10, "new": None}
+            bill.elec_end_x10 = None
+            elec_changed = True
+
+        recalculate_bill_fields(bill)
+        _maybe_demote_empty_monthly_bill(db, bill, room, month_mode, changes)
+        bill.version = int(bill.version) + 1
+        db.add(bill)
+        db.flush()
+
+        notices = _cascade_next_month(
+            db,
+            room,
+            payload.year,
+            payload.month,
+            water_changed=water_changed,
+            new_water_end_x10=None,
+            elec_changed=elec_changed,
+            new_elec_end_x10=None,
+        )
+        all_notices.extend(notices)
+
+        cleared_items.append(
+            {
+                "bill_id": bill.id,
+                "room_number": room.room_number,
+                "changes": changes,
+            }
+        )
+
+    if cleared_items:
+        rn_list = [x["room_number"] for x in cleared_items]
+        preview = "、".join(rn_list[:8]) + (f" 等 {len(rn_list)} 户" if len(rn_list) > 8 else "")
+        skip_suffix = f"（跳过已收锁定 {skipped_paid_count} 户）" if skipped_paid_count > 0 else ""
+        record_audit(
+            db,
+            user=user,
+            action="clear_month_readings",
+            entity_type="bill",
+            entity_id=cleared_items[0]["bill_id"] if len(cleared_items) == 1 else None,
+            building_id=building.id,
+            room_number=rn_list[0] if len(rn_list) == 1 else None,
+            summary=f"一键清除 {building.name} {payload.year}.{payload.month} 共 {len(rn_list)} 户当月水电读数（{preview}）{skip_suffix}",
+            changes={
+                "year": payload.year,
+                "month": payload.month,
+                "items": cleared_items,
+            },
+            ip_address=ip_address,
+        )
+        db.commit()
+
+    return ClearMonthReadingsResponse(
+        cleared_count=len(cleared_items),
+        skipped_paid_count=skipped_paid_count,
         cascade_notices=all_notices,
     )
 

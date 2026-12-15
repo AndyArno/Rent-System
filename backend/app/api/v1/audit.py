@@ -28,6 +28,7 @@ UNDOABLE_ACTIONS = {
     "update_reading",
     "meter_reset",
     "batch_update_reading",
+    "clear_month_readings",
     "update_bill",
     "toggle_paid",
     "batch_toggle_paid",
@@ -64,7 +65,7 @@ def _can_undo_row(row: AuditLog, changes: dict[str, Any], reverted_ids: set[int]
     is_reverted = row.id in reverted_ids
     if is_reverted or row.action not in UNDOABLE_ACTIONS:
         return False, is_reverted
-    if row.action in ("batch_toggle_paid", "batch_update_reading"):
+    if row.action in ("batch_toggle_paid", "batch_update_reading", "clear_month_readings"):
         items = changes.get("items")
         return isinstance(items, list) and len(items) > 0, False
     if row.entity_id is None:
@@ -172,10 +173,15 @@ def _revert_single_bill_reading_changes(db: Session, bill: Bill, changes: dict[s
         e_end_changed = True
     if "notes" in changes and isinstance(changes["notes"], dict):
         bill.notes = changes["notes"].get("old")
+    if "bill_type" in changes and isinstance(changes["bill_type"], dict):
+        old_bt = changes["bill_type"].get("old")
+        if old_bt:
+            bill.bill_type = str(old_bt)
 
     recalculate_bill_fields(bill)
     bill.version = int(bill.version) + 1
     db.add(bill)
+    db.flush()
 
     room = db.get(Room, bill.room_id)
     if room is not None and (w_end_changed or e_end_changed):
@@ -227,7 +233,7 @@ def undo_audit_log(
             raise HTTPException(status_code=404, detail={"code": "BILL_NOT_FOUND", "detail": "关联账单不存在"})
         _revert_single_bill_reading_changes(db, bill, changes)
 
-    elif action == "batch_update_reading":
+    elif action in ("batch_update_reading", "clear_month_readings"):
         for item in changes.get("items", []):
             bill = db.get(Bill, item.get("bill_id"))
             if bill is not None:

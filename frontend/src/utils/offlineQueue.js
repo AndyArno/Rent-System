@@ -57,6 +57,22 @@ export function removeOfflineKey(key) {
   return list.length
 }
 
+export function clearOfflineMonthQueue(buildingId, year, month) {
+  const bId = Number(buildingId)
+  const y = Number(year)
+  const m = Number(month)
+  const list = loadRaw().filter(
+    (x) =>
+      !(
+        Number(x.building_id) === bId &&
+        Number(x.year) === y &&
+        Number(x.month) === m
+      )
+  )
+  saveRaw(list)
+  return list.length
+}
+
 export async function flushOfflineQueue(apiRequestFn) {
   const list = loadRaw()
   if (list.length === 0) return { synced: 0, conflicts: [], remaining: 0 }

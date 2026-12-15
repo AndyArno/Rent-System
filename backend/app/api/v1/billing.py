@@ -12,6 +12,8 @@ from app.schemas.billing import (
     BatchReadingsResponse,
     BillAdjustRequest,
     BillRowOut,
+    ClearMonthReadingsRequest,
+    ClearMonthReadingsResponse,
     DashboardSummaryOut,
     MonthlySheetOut,
     PayStatusRequest,
@@ -20,6 +22,7 @@ from app.services.billing_service import (
     adjust_bill_row,
     batch_toggle_pay_status,
     batch_update_readings,
+    clear_month_readings,
     compute_dashboard_summary,
     get_monthly_sheet,
     toggle_pay_status,
@@ -54,6 +57,16 @@ def post_batch_readings(
     db: Session = Depends(get_db),
 ) -> BatchReadingsResponse:
     return batch_update_readings(db, payload, current_user, get_client_ip(request))
+
+
+@router.post("/bills/clear-readings", response_model=ClearMonthReadingsResponse)
+def post_clear_month_readings(
+    payload: ClearMonthReadingsRequest,
+    request: Request,
+    current_user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+) -> ClearMonthReadingsResponse:
+    return clear_month_readings(db, payload, current_user, get_client_ip(request))
 
 
 @router.post("/bills/adjust", response_model=BillRowOut)
