@@ -42,3 +42,129 @@ export function computeDetailedSlipMetrics({
     slipsPerPage,
   }
 }
+
+export function buildSummaryPrintPages({
+  buildingSections = [],
+  orientation = 'portrait',
+  fontScale = 1.0,
+} = {}) {
+  const scale = clampPrintFontScale(fontScale)
+  const isLandscape = orientation === 'landscape'
+  const colsPerPage = isLandscape ? 5 : 4
+  const usableMm = isLandscape ? 191 : 278
+
+  const rowScale = Number((0.35 + 0.65 * scale).toFixed(3))
+  const titleMm = Number((6.6 * rowScale).toFixed(2))
+  const titlePt = Number((10.5 * scale).toFixed(2))
+  const headerMm = Number((6.4 * rowScale).toFixed(2))
+  const headerPt = Number((9.5 * scale).toFixed(2))
+  const roomMm = Number((8.0 * rowScale).toFixed(2))
+  const roomPt = Number((13.5 * scale).toFixed(2))
+  const totalMm = Number((8.6 * rowScale).toFixed(2))
+  const totalPt = Number((13.5 * scale).toFixed(2))
+
+  const allColumns = []
+
+  for (const section of buildingSections) {
+    const rows = section?.rows || []
+    if (rows.length === 0) continue
+
+    const floorMap = new Map()
+    for (const r of rows) {
+      const fl = r.floor ?? 0
+      if (!floorMap.has(fl)) floorMap.set(fl, [])
+      floorMap.get(fl).push(r)
+    }
+    const floorGroups = Array.from(floorMap.entries())
+      .sort((a, b) => a[0] - b[0])
+      .map(([floor, floorRooms]) => ({ floor, rooms: floorRooms }))
+
+    let col = {
+      buildingId: section.buildingId,
+      buildingName: section.buildingName || '',
+      year: section.year,
+      month: section.month,
+      isFirstColOfBuilding: true,
+      titleText: `${section.buildingName || ''} ${section.year}/${section.month}`.trim(),
+      items: [],
+      usedMm: titleMm,
+    }
+
+    const openContinuationCol = () => {
+      allColumns.push(col)
+      col = {
+        buildingId: section.buildingId,
+        buildingName: section.buildingName || '',
+        year: section.year,
+        month: section.month,
+        isFirstColOfBuilding: false,
+        titleText: '',
+        items: [],
+        usedMm: titleMm,
+      }
+    }
+
+    for (const group of floorGroups) {
+      // Never orphan a floor header at the bottom of a column without at least 1 room beneath it
+      if (col.usedMm + headerMm + roomMm > usableMm && col.items.length > 0) {
+        openContinuationCol()
+      }
+      col.items.push({ type: 'header', floor: group.floor, continued: false })
+      col.usedMm += headerMm
+
+      for (const room of group.rooms) {
+        if (col.usedMm + roomMm > usableMm && col.items.length > 0) {
+          openContinuationCol()
+          col.items.push({ type: 'header', floor: group.floor, continued: true })
+          col.usedMm += headerMm
+        }
+        col.items.push({
+          type: 'room',
+          room_id: room.room_id,
+          room_number: room.room_number,
+          floor: room.floor,
+          total_cents: room.total_cents ?? 0,
+        })
+        col.usedMm += roomMm
+      }
+    }
+
+    const buildingTotalCents = rows.reduce((acc, r) => acc + (r.total_cents || 0), 0)
+    if (col.usedMm + totalMm > usableMm && col.items.length > 0) {
+      openContinuationCol()
+    }
+    col.items.push({
+      type: 'total',
+      total_cents: buildingTotalCents,
+    })
+    col.usedMm += totalMm
+
+    allColumns.push(col)
+  }
+
+  const pages = []
+  for (let i = 0; i < allColumns.length; i += colsPerPage) {
+    const pageCols = allColumns.slice(i, i + colsPerPage)
+    if (pages.length > 0 && pageCols[0] && !pageCols[0].isFirstColOfBuilding && !pageCols[0].titleText) {
+      const c0 = pageCols[0]
+      c0.titleText = `${c0.buildingName} ${c0.year}/${c0.month}（续）`.trim()
+    }
+    pages.push(pageCols)
+  }
+
+  return {
+    pages,
+    colsPerPage,
+    totalColumns: allColumns.length,
+    metrics: {
+      titleMm,
+      titlePt,
+      headerMm,
+      headerPt,
+      roomMm,
+      roomPt,
+      totalMm,
+      totalPt,
+    },
+  }
+}
