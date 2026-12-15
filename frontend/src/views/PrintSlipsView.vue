@@ -24,7 +24,7 @@
             :class="orientation === 'portrait' ? 'bg-brand text-white' : 'bg-white text-slate-700 hover:bg-slate-50'"
             @click="orientation = 'portrait'"
           >
-            A4纵向打印（13户/页）
+            A4纵向打印（{{ portraitCapacity }}户/页）
           </button>
           <button
             type="button"
@@ -32,8 +32,56 @@
             :class="orientation === 'landscape' ? 'bg-brand text-white' : 'bg-white text-slate-700 hover:bg-slate-50'"
             @click="orientation = 'landscape'"
           >
-            A4横向打印（8户/页）
+            A4横向打印（{{ landscapeCapacity }}户/页）
           </button>
+        </div>
+
+        <!-- Font Size Stepper + Presets -->
+        <div class="relative inline-flex items-center gap-1 select-none">
+          <span class="text-sm font-semibold text-slate-700 mr-0.5 whitespace-nowrap">字号</span>
+          <button
+            type="button"
+            class="w-7 h-8 rounded-lg border border-slate-300 bg-white hover:bg-slate-100 text-base font-bold leading-none text-slate-700 transition-colors"
+            title="缩小打印字号"
+            @click="adjustFontScale(-0.1)"
+          >
+            −
+          </button>
+          <button
+            type="button"
+            class="min-w-[70px] px-2 h-8 rounded-lg border border-slate-300 bg-white hover:bg-slate-100 text-xs font-mono font-semibold text-ink inline-flex items-center justify-between gap-1 transition-colors"
+            title="点击选择打印字号比例"
+            @click.stop="fontMenuOpen = !fontMenuOpen"
+          >
+            <span>{{ Math.round(fontScale * 100) }}%</span>
+            <span class="text-[9px] text-slate-600">▼</span>
+          </button>
+          <button
+            type="button"
+            class="w-7 h-8 rounded-lg border border-slate-300 bg-white hover:bg-slate-100 text-base font-bold leading-none text-slate-700 transition-colors"
+            title="放大打印字号"
+            @click="adjustFontScale(0.1)"
+          >
+            +
+          </button>
+
+          <div
+            v-if="fontMenuOpen"
+            class="absolute top-9 left-8 z-40 w-32 bg-white border border-slate-200 rounded-xl shadow-lg py-1"
+            @click.stop
+          >
+            <button
+              v-for="preset in fontPresets"
+              :key="preset"
+              type="button"
+              class="w-full px-3 py-1.5 text-left text-sm font-mono flex items-center justify-between hover:bg-brand-soft"
+              :class="Math.round(fontScale * 100) === Math.round(preset * 100) ? 'text-brand font-bold bg-brand-soft/60' : 'text-ink'"
+              @click="selectFontPreset(preset)"
+            >
+              <span>{{ Math.round(preset * 100) }}%</span>
+              <span v-if="preset === 1" class="text-[11px] text-slate-600 font-sans">标准</span>
+            </button>
+          </div>
         </div>
 
         <label class="flex items-center gap-1.5 text-sm text-slate-700 cursor-pointer select-none">
@@ -145,9 +193,9 @@
             :class="{ 'a4-page-break': pageIdx < pagedSlips.length - 1 }"
           >
             <!-- On-screen A4 Page Label (hidden when printing) -->
-            <div class="no-print flex items-center justify-between text-xs text-gray-600 mb-1.5 px-1">
+            <div class="no-print flex items-center justify-between text-xs text-slate-700 mb-1.5 px-1">
               <span class="font-semibold">
-                第 {{ pageIdx + 1 }} 页 / 共 {{ pagedSlips.length }} 页（A4 {{ orientation === 'portrait' ? '纵向' : '横向' }}）
+                第 {{ pageIdx + 1 }} 页 / 共 {{ pagedSlips.length }} 页（A4 {{ orientation === 'portrait' ? '纵向' : '横向' }} · 字号 {{ Math.round(fontScale * 100) }}%）
               </span>
               <span>
                 本页 {{ pageRows.length }} 户：{{ pageRows[0]?.room_number }} ~ {{ pageRows[pageRows.length - 1]?.room_number }}
@@ -158,6 +206,7 @@
             <div
               class="a4-paper bg-white border border-gray-300 shadow-lg print:border-0 print:shadow-none"
               :class="orientation === 'landscape' ? 'a4-paper-landscape' : 'a4-paper-portrait'"
+              :style="detailedCssVars"
             >
               <!-- Mode A (Default): Continuous tight black-grid table (~13 rooms/page on A4 portrait) -->
               <table
@@ -321,6 +370,13 @@ import {
   isNegativeMoney,
   isWeChatBrowser,
 } from '@/utils/format'
+import {
+  PRINT_FONT_PRESETS,
+  clampPrintFontScale,
+  computeDetailedSlipMetrics,
+} from '@/utils/printLayout'
+
+const FONT_SCALE_STORAGE_KEY = 'rent_print_font_scale_v1'
 
 const route = useRoute()
 const { isMobile } = useDeviceLayout()
@@ -334,6 +390,45 @@ const orientation = ref('portrait')
 const ignoreVacant = ref(true)
 const showCutSpacing = ref(false)
 const roundDisplay = ref(true)
+
+const fontPresets = PRINT_FONT_PRESETS
+const fontScale = ref(loadSavedFontScale())
+const fontMenuOpen = ref(false)
+
+function loadSavedFontScale() {
+  try {
+    const raw = localStorage.getItem(FONT_SCALE_STORAGE_KEY)
+    if (raw !== null) return clampPrintFontScale(Number(raw))
+  } catch {
+    // Ignore storage restriction
+  }
+  return 1.0
+}
+
+function saveFontScale(val) {
+  try {
+    localStorage.setItem(FONT_SCALE_STORAGE_KEY, String(val))
+  } catch {
+    // Ignore storage restriction
+  }
+}
+
+function adjustFontScale(delta) {
+  const next = clampPrintFontScale(Math.round((fontScale.value + delta) * 100) / 100)
+  fontScale.value = next
+  saveFontScale(next)
+}
+
+function selectFontPreset(preset) {
+  const next = clampPrintFontScale(preset)
+  fontScale.value = next
+  saveFontScale(next)
+  fontMenuOpen.value = false
+}
+
+function closeFontMenu() {
+  fontMenuOpen.value = false
+}
 
 const loading = ref(false)
 const sheet = ref(null)
@@ -376,12 +471,40 @@ const slipsToPrint = computed(() =>
   candidateRows.value.filter((r) => selectedIds.value.has(r.room_id))
 )
 
-const slipsPerPage = computed(() => {
-  if (orientation.value === 'portrait') {
-    return showCutSpacing.value ? 10 : 13
-  }
-  return showCutSpacing.value ? 6 : 8
-})
+const portraitCapacity = computed(
+  () =>
+    computeDetailedSlipMetrics({
+      orientation: 'portrait',
+      showCutSpacing: showCutSpacing.value,
+      fontScale: fontScale.value,
+    }).slipsPerPage
+)
+
+const landscapeCapacity = computed(
+  () =>
+    computeDetailedSlipMetrics({
+      orientation: 'landscape',
+      showCutSpacing: showCutSpacing.value,
+      fontScale: fontScale.value,
+    }).slipsPerPage
+)
+
+const detailedMetrics = computed(() =>
+  computeDetailedSlipMetrics({
+    orientation: orientation.value,
+    showCutSpacing: showCutSpacing.value,
+    fontScale: fontScale.value,
+  })
+)
+
+const detailedCssVars = computed(() => ({
+  '--slip-hdr-pt': `${detailedMetrics.value.headerPt}pt`,
+  '--slip-data-pt': `${detailedMetrics.value.dataPt}pt`,
+  '--slip-hdr-h': `${detailedMetrics.value.headerMm}mm`,
+  '--slip-data-h': `${detailedMetrics.value.dataMm}mm`,
+}))
+
+const slipsPerPage = computed(() => detailedMetrics.value.slipsPerPage)
 
 const pagedSlips = computed(() => {
   const all = slipsToPrint.value
@@ -473,11 +596,13 @@ function triggerPrint() {
 }
 
 onMounted(async () => {
+  window.addEventListener('click', closeFontMenu)
   applyPageOrientationStyle()
   await loadSheet()
 })
 
 onUnmounted(() => {
+  window.removeEventListener('click', closeFontMenu)
   if (pageStyleEl) {
     pageStyleEl.remove()
     pageStyleEl = null
@@ -527,6 +652,9 @@ onUnmounted(() => {
   vertical-align: middle;
   white-space: nowrap;
   padding: 0 0.4mm;
+  font-size: var(--slip-hdr-pt, 9.6pt);
+  height: var(--slip-hdr-h, 9.2mm);
+  line-height: 1.1;
 }
 
 .slip-data-row td {
@@ -536,33 +664,17 @@ onUnmounted(() => {
   white-space: nowrap;
   padding: 0 0.8mm;
   font-variant-numeric: tabular-nums;
-}
-
-/* Portrait A4: 297mm - 20mm vertical margin = 277mm printable height.
-   Each slip = 9.2mm header + 11.6mm data = 20.8mm -> 13 * 20.8mm = 270.4mm fits cleanly on 1 A4 sheet. */
-.slip-portrait .slip-header-row th {
-  font-size: 9.6pt;
-  height: 9.2mm;
+  font-size: var(--slip-data-pt, 14.5pt);
+  height: var(--slip-data-h, 11.6mm);
   line-height: 1.1;
 }
 
-.slip-portrait .slip-data-row td {
-  font-size: 14.5pt;
-  height: 11.6mm;
-  line-height: 1.1;
-}
-
-/* Landscape A4: larger font mode (8 slips/page, 10.2mm + 13.3mm = 23.5mm) */
 .slip-landscape .slip-header-row th {
-  font-size: 12.2pt;
-  height: 10.2mm;
   line-height: 1.15;
   padding: 0 0.8mm;
 }
 
 .slip-landscape .slip-data-row td {
-  font-size: 17pt;
-  height: 13.3mm;
   line-height: 1.15;
   padding: 0 1.2mm;
 }
