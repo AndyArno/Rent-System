@@ -191,12 +191,6 @@
               <span v-if="warningCount > 0" class="text-warn font-semibold">· 需核对 {{ warningCount }} 行已置顶</span>
             </span>
             <span
-              v-if="autoMatchedBadge"
-              class="px-2.5 py-0.5 rounded-full bg-brand-soft border border-brand/30 text-brand text-xs font-bold"
-            >
-              ✨ {{ autoMatchedBadge }}
-            </span>
-            <span
               v-if="matchedDates.length > 0 && dateWarnings.length === 0"
               class="px-2.5 py-0.5 rounded-full bg-emerald-50 border border-emerald-200 text-ok text-xs font-semibold"
             >
@@ -213,12 +207,68 @@
             </label>
             <button
               type="button"
-              :disabled="committing || selectedValidCount === 0"
+              :disabled="committing || rematching || selectedValidCount === 0"
               class="ui-btn-primary px-5 py-2 tap-target"
               @click="commitReview"
             >
               {{ committing ? '正在写入...' : `确认无误，填入本月抄表（共 ${selectedValidCount} 户）` }}
             </button>
+          </div>
+        </div>
+
+        <!-- Target Building & Month Selector inside Review Panel -->
+        <div class="bg-brand-soft/45 border border-brand/25 rounded-xl px-3.5 py-2.5 flex flex-wrap items-center justify-between gap-2.5">
+          <div class="flex flex-wrap items-center gap-2">
+            <label for="review-target-building" class="text-sm font-bold text-ink whitespace-nowrap">
+              导入目标楼栋：
+            </label>
+            <select
+              id="review-target-building"
+              v-model.number="selectedBuildingId"
+              :disabled="parsing || rematching || committing"
+              class="ui-input px-3 py-1.5 font-bold text-base text-ink border-2 border-brand/50 bg-white"
+              @change="onReviewTargetChanged"
+            >
+              <option v-for="b in buildings" :key="b.id" :value="b.id">{{ b.name }}</option>
+            </select>
+
+            <select
+              v-model.number="year"
+              :disabled="parsing || rematching || committing"
+              aria-label="导入目标年份"
+              class="ui-input px-2 py-1.5 text-sm font-semibold text-ink bg-white"
+              @change="onReviewTargetChanged"
+            >
+              <option v-for="y in yearOptions" :key="y" :value="y">{{ y }}年</option>
+            </select>
+
+            <select
+              v-model.number="month"
+              :disabled="parsing || rematching || committing"
+              aria-label="导入目标月份"
+              class="ui-input px-2 py-1.5 text-sm font-semibold text-ink bg-white"
+              @change="onReviewTargetChanged"
+            >
+              <option v-for="m in 12" :key="m" :value="m">{{ m }}月</option>
+            </select>
+          </div>
+
+          <div class="flex flex-wrap items-center gap-2 text-xs font-bold">
+            <span v-if="rematching" class="inline-flex items-center gap-1.5 text-brand">
+              <span class="w-3.5 h-3.5 rounded-full border-2 border-brand border-t-transparent animate-spin shrink-0"></span>
+              <span>正在切换楼栋并重新匹配房号与上月底数...</span>
+            </span>
+            <span
+              v-else
+              class="px-2.5 py-1 rounded-full border"
+              :class="
+                totalMatchedRoomCount === reviewItems.length && reviewItems.length > 0
+                  ? 'bg-emerald-50 border-emerald-300 text-ok'
+                  : 'bg-white border-brand/30 text-brand'
+              "
+            >
+              {{ isAutoDetectedCurrent ? '✨ 自动匹配' : '当前匹配' }}：命中 {{ totalMatchedRoomCount }}/{{ reviewItems.length }} 间
+            </span>
           </div>
         </div>
 
@@ -366,7 +416,7 @@ const committing = ref(false)
 const reviewItems = ref([])
 const detectedDates = ref([])
 const buildingWarnings = ref([])
-const autoMatchedBadge = ref('')
+const isAutoDetectedCurrent = ref(false)
 const rawParsedBatches = ref([])
 const onlyShowWarnings = ref(false)
 
@@ -375,6 +425,9 @@ const noticeType = ref('ok')
 
 const selectedBuildingName = computed(
   () => buildings.value.find((b) => b.id === selectedBuildingId.value)?.name || ''
+)
+const totalMatchedRoomCount = computed(
+  () => reviewItems.value.filter((x) => Boolean(x.room_id)).length
 )
 const warningCount = computed(() => reviewItems.value.filter((x) => x.has_warning).length)
 const displayedReviewItems = computed(() =>
@@ -422,7 +475,22 @@ async function loadRoomsForBuilding() {
 async function onBuildingOrMonthChanged() {
   await loadRoomsForBuilding()
   if (rawParsedBatches.value.length > 0 && selectedBuildingId.value > 0) {
+    isAutoDetectedCurrent.value = false
     await rematchAllBatches()
+  }
+}
+
+async function onReviewTargetChanged() {
+  if (!selectedBuildingId.value || selectedBuildingId.value <= 0) return
+  isAutoDetectedCurrent.value = false
+  await loadRoomsForBuilding()
+  if (rawParsedBatches.value.length > 0) {
+    const ok = await rematchAllBatches()
+    if (ok) {
+      showMsg(
+        `已切换目标为【${selectedBuildingName.value}】${year.value}年${month.value}月，已重新匹配房号与上月底数`
+      )
+    }
   }
 }
 
@@ -446,7 +514,7 @@ async function processFiles(files, { append = false } = {}) {
       reviewItems.value = []
       detectedDates.value = []
       buildingWarnings.value = []
-      autoMatchedBadge.value = ''
+      isAutoDetectedCurrent.value = false
       rawParsedBatches.value = []
     }
   } catch (err) {
@@ -480,16 +548,58 @@ function removePhoto(idx) {
   }
 }
 
-function applyParseResponses(responses) {
+function matchRawIndexForItem(rawItems, usedSet, item) {
+  if (!Array.isArray(rawItems) || rawItems.length === 0) return -1
+  const targetRn = String(item.room_number || '').trim()
+  const targetNote = String(item.note || '').trim()
+
+  // Pass 1: exact room_number + water/elec reading + note match
+  for (let j = 0; j < rawItems.length; j++) {
+    if (usedSet.has(j)) continue
+    const raw = rawItems[j] || {}
+    const rRn = String(raw.room_number || '').trim()
+    const rW = parseReadingToX10(raw.water_end)
+    const rE = parseReadingToX10(raw.elec_end)
+    const rNote = String(raw.note || '').trim()
+    if (rRn === targetRn && rW === item.water_end_x10 && rE === item.elec_end_x10 && rNote === targetNote) {
+      usedSet.add(j)
+      return j
+    }
+  }
+  // Pass 2: room_number + readings match
+  for (let j = 0; j < rawItems.length; j++) {
+    if (usedSet.has(j)) continue
+    const raw = rawItems[j] || {}
+    const rRn = String(raw.room_number || '').trim()
+    const rW = parseReadingToX10(raw.water_end)
+    const rE = parseReadingToX10(raw.elec_end)
+    if (rRn === targetRn && rW === item.water_end_x10 && rE === item.elec_end_x10) {
+      usedSet.add(j)
+      return j
+    }
+  }
+  // Pass 3: room_number fallback
+  for (let j = 0; j < rawItems.length; j++) {
+    if (usedSet.has(j)) continue
+    const raw = rawItems[j] || {}
+    if (String(raw.room_number || '').trim() === targetRn) {
+      usedSet.add(j)
+      return j
+    }
+  }
+  return -1
+}
+
+function applyParseResponses(responses, { reviewedMap = null, preserveAutoFlag = false } = {}) {
   const merged = []
   const dates = []
   const bWarns = []
-  let autoBadge = ''
+  let sawAutoDetected = false
 
   for (let i = 0; i < responses.length; i++) {
     const res = responses[i]
     if (res.auto_detected_building && res.building_name) {
-      autoBadge = `已自动匹配楼栋：${res.building_name}（命中 ${res.matched_room_count}/${res.total_count} 间）`
+      sawAutoDetected = true
     }
     if (res.building_mismatch && res.building_warning) {
       bWarns.push({
@@ -510,14 +620,22 @@ function applyParseResponses(responses) {
         date_warning: res.date_warning || '',
       })
     }
+
+    const batchRawItems = rawParsedBatches.value[i]?.raw_items || res.raw_parsed_items || []
+    const usedRawIdx = new Set()
+
     for (const item of res.items || []) {
+      const rIdx = matchRawIndexForItem(batchRawItems, usedRawIdx, item)
+      const rawKey = rIdx >= 0 ? `${i}-${rIdx}` : null
+      const prevReviewed = rawKey && reviewedMap ? reviewedMap.get(rawKey) : null
       merged.push({
         ...item,
         _uid: `${i}-${item.room_number}-${merged.length}`,
+        _rawKey: rawKey,
         water_input: item.water_end_x10 !== null ? formatReadingX10(item.water_end_x10) : '',
         elec_input: item.elec_end_x10 !== null ? formatReadingX10(item.elec_end_x10) : '',
-        water_reviewed: false,
-        elec_reviewed: false,
+        water_reviewed: Boolean(prevReviewed?.water_reviewed),
+        elec_reviewed: Boolean(prevReviewed?.elec_reviewed),
       })
     }
   }
@@ -525,7 +643,9 @@ function applyParseResponses(responses) {
   merged.sort((a, b) => (a.has_warning === b.has_warning ? 0 : a.has_warning ? -1 : 1))
   detectedDates.value = dates
   buildingWarnings.value = bWarns
-  autoMatchedBadge.value = autoBadge
+  if (!preserveAutoFlag) {
+    isAutoDetectedCurrent.value = sawAutoDetected
+  }
   onlyShowWarnings.value = false
   reviewItems.value = merged
 }
@@ -537,7 +657,7 @@ async function startParse() {
   reviewItems.value = []
   detectedDates.value = []
   buildingWarnings.value = []
-  autoMatchedBadge.value = ''
+  isAutoDetectedCurrent.value = false
   rawParsedBatches.value = []
   notice.value = ''
 
@@ -564,7 +684,7 @@ async function startParse() {
       responses.push(res)
       rawBatches.push({
         notebook_date: res.notebook_date || null,
-        raw_items: res.raw_parsed_items || [],
+        raw_items: (res.raw_parsed_items || []).map((x) => ({ ...x })),
       })
     }
     rawParsedBatches.value = rawBatches
@@ -579,8 +699,38 @@ async function startParse() {
   }
 }
 
-async function rematchAllBatches() {
-  if (!selectedBuildingId.value || selectedBuildingId.value <= 0 || rawParsedBatches.value.length === 0) return
+function syncManualEditsIntoRawBatches() {
+  const reviewedMap = new Map()
+  for (const item of reviewItems.value) {
+    if (!item._rawKey) continue
+    if (!item.water_reviewed && !item.elec_reviewed) continue
+    const [bStr, rStr] = item._rawKey.split('-')
+    const bIdx = Number(bStr)
+    const rIdx = Number(rStr)
+    const rawItem = rawParsedBatches.value[bIdx]?.raw_items?.[rIdx]
+    if (!rawItem) continue
+
+    if (item.water_reviewed) {
+      const wTrim = String(item.water_input ?? '').trim()
+      rawItem.water_end = wTrim === '' ? null : wTrim
+    }
+    if (item.elec_reviewed) {
+      const eTrim = String(item.elec_input ?? '').trim()
+      rawItem.elec_end = eTrim === '' ? null : eTrim
+    }
+    reviewedMap.set(item._rawKey, {
+      water_reviewed: item.water_reviewed,
+      elec_reviewed: item.elec_reviewed,
+    })
+  }
+  return reviewedMap
+}
+
+async function rematchAllBatches({ preserveAutoFlag = false } = {}) {
+  if (!selectedBuildingId.value || selectedBuildingId.value <= 0 || rawParsedBatches.value.length === 0) {
+    return false
+  }
+  const reviewedMap = syncManualEditsIntoRawBatches()
   rematching.value = true
   notice.value = ''
   try {
@@ -598,9 +748,11 @@ async function rematchAllBatches() {
       })
       responses.push(res)
     }
-    applyParseResponses(responses)
+    applyParseResponses(responses, { reviewedMap, preserveAutoFlag })
+    return true
   } catch (err) {
     showMsg(err.detail || '切换重新匹配失败', 'error')
+    return false
   } finally {
     rematching.value = false
   }
@@ -609,17 +761,22 @@ async function rematchAllBatches() {
 async function switchToSuggestedBuilding(bw) {
   if (!bw.suggested_building_id) return
   selectedBuildingId.value = bw.suggested_building_id
+  isAutoDetectedCurrent.value = false
   await loadRoomsForBuilding()
-  await rematchAllBatches()
-  showMsg(`已切换为【${bw.suggested_building_name}】并重新匹配房号与上月底数`)
+  const ok = await rematchAllBatches()
+  if (ok) {
+    showMsg(`已切换为【${bw.suggested_building_name}】并重新匹配房号与上月底数`)
+  }
 }
 
 async function switchToDetectedMonth(dw) {
   if (dw.detected_year) year.value = dw.detected_year
   if (dw.detected_month) month.value = dw.detected_month
   if (rawParsedBatches.value.length > 0 && selectedBuildingId.value > 0) {
-    await rematchAllBatches()
-    showMsg(`已切换为 ${year.value} 年 ${month.value} 月并重新匹配上月底数`)
+    const ok = await rematchAllBatches({ preserveAutoFlag: true })
+    if (ok) {
+      showMsg(`已切换为 ${year.value} 年 ${month.value} 月并重新匹配上月底数`)
+    }
   } else {
     await startParse()
   }
@@ -732,7 +889,7 @@ async function commitReview() {
     reviewItems.value = []
     detectedDates.value = []
     buildingWarnings.value = []
-    autoMatchedBadge.value = ''
+    isAutoDetectedCurrent.value = false
     rawParsedBatches.value = []
     setTimeout(() => router.push('/reading'), 800)
   } catch (err) {
