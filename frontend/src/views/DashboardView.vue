@@ -95,24 +95,40 @@
       <button type="button" class="text-xs underline shrink-0" @click="notice = ''">关闭</button>
     </div>
 
-    <!-- Mobile Quick Bar (collapsible filters so room cards show immediately above the fold) -->
-    <div v-if="isMobile" class="shrink-0 ui-card px-3 py-2 flex items-center justify-between gap-2">
-      <div class="flex items-center gap-1.5 min-w-0">
-        <select
-          v-model="selectedBuildingId"
-          class="ui-input px-2 py-1.5 font-semibold text-sm min-w-0 max-w-[115px] truncate"
-          @change="onBuildingChange"
+    <!-- Mobile Quick Bar (always shows building, year.month, live search input, and collapsible filter toggle) -->
+    <div v-if="isMobile" class="shrink-0 ui-card px-2 py-2 flex items-center gap-1.5 overflow-hidden">
+      <select
+        v-model="selectedBuildingId"
+        class="ui-input px-1.5 py-1.5 font-semibold text-[13px] min-w-0 max-w-[84px] shrink-0 truncate"
+        @change="onBuildingChange"
+      >
+        <option v-for="b in buildings" :key="b.id" :value="b.id">{{ b.name }}</option>
+      </select>
+      <span class="text-[13px] font-bold text-ink whitespace-nowrap tabular-nums shrink-0">{{ year }}.{{ month }}</span>
+      <div class="relative flex-1 min-w-0">
+        <input
+          v-model.trim="searchText"
+          type="text"
+          placeholder="搜房号/租户"
+          class="ui-input w-full pl-2 pr-5 py-1.5 text-[13px]"
+        />
+        <button
+          v-if="searchText"
+          type="button"
+          class="absolute right-1 top-1/2 -translate-y-1/2 w-4 h-4 rounded-full bg-slate-200 hover:bg-slate-300 text-slate-700 text-xs font-bold leading-none flex items-center justify-center"
+          aria-label="清空搜索"
+          @click="searchText = ''"
         >
-          <option v-for="b in buildings" :key="b.id" :value="b.id">{{ b.name }}</option>
-        </select>
-        <span class="text-sm font-bold text-ink whitespace-nowrap tabular-nums">{{ year }}.{{ month }}</span>
+          ×
+        </button>
       </div>
       <button
         type="button"
-        class="ui-btn-secondary px-3 py-1.5 text-sm whitespace-nowrap shrink-0"
+        class="ui-btn-secondary px-2 py-1.5 text-[13px] whitespace-nowrap shrink-0"
         @click="mobileFiltersOpen = !mobileFiltersOpen"
       >
-        {{ mobileFiltersOpen ? '收起筛选 ▲' : '筛选与导出 ▼' }}
+        <template v-if="mobileFiltersOpen">收起 ▲</template>
+        <template v-else>筛选<span class="hidden min-[430px]:inline">与导出</span> ▼</template>
       </button>
     </div>
 
@@ -125,6 +141,7 @@
         <!-- Left Filters -->
         <div class="flex-1 min-w-0 flex flex-wrap items-center gap-1.5">
           <select
+            v-if="!isMobile"
             v-model="selectedBuildingId"
             class="ui-input px-2.5 py-1.5 font-semibold tap-target"
             @change="onBuildingChange"
@@ -165,6 +182,7 @@
           </select>
 
           <input
+            v-if="!isMobile"
             v-model.trim="searchText"
             type="text"
             placeholder="搜房号/租户"
