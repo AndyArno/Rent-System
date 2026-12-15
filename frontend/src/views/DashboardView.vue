@@ -519,6 +519,14 @@
                     复制账单
                   </button>
                   <button
+                    v-if="r.bill_type === 'monthly'"
+                    type="button"
+                    class="text-sm text-brand font-medium hover:underline"
+                    @click="copyBillImage(r)"
+                  >
+                    复制图片
+                  </button>
+                  <button
                     v-if="sheet.month_mode !== 'future_readonly'"
                     type="button"
                     class="text-sm text-brand font-medium hover:underline"
@@ -567,8 +575,9 @@
                     {{ c.is_paid ? '🔒 已结' : '未结' }}
                   </button>
                 </td>
-                <td class="px-3 py-2.5 text-center">
+                <td class="px-3 py-2.5 text-center space-x-2">
                   <button type="button" class="text-sm text-brand font-medium hover:underline" @click="copyWeChatBill(c)">复制账单</button>
+                  <button type="button" class="text-sm text-brand font-medium hover:underline" @click="copyBillImage(c)">复制图片</button>
                 </td>
               </tr>
             </tbody>
@@ -708,6 +717,14 @@
               复制微信账单
             </button>
             <button
+              v-if="r.bill_type === 'monthly'"
+              type="button"
+              class="px-3 py-1.5 rounded-lg border border-gray-300 bg-white text-sm font-medium"
+              @click="copyBillImage(r)"
+            >
+              复制账单图
+            </button>
+            <button
               v-if="sheet.month_mode !== 'future_readonly'"
               type="button"
               class="px-3 py-1.5 rounded-lg border border-gray-300 bg-white text-sm font-medium"
@@ -786,6 +803,55 @@
       </div>
     </div>
 
+    <!-- Single-Bill Image Fallback Preview & Download Modal -->
+    <div
+      v-if="billImageModal.open"
+      class="fixed inset-0 z-50 bg-slate-900/50 backdrop-blur-[2px] flex items-center justify-center p-4"
+      @click.self="billImageModal.open = false"
+    >
+      <div class="bg-white rounded-2xl max-w-4xl w-full p-5 space-y-4 shadow-2xl border border-slate-200/80 max-h-[90vh] flex flex-col">
+        <div class="flex items-center justify-between gap-2 pb-2.5 border-b border-slate-200 shrink-0">
+          <h3 class="text-lg font-bold text-ink">
+            {{ billImageModal.title }}
+          </h3>
+          <button
+            type="button"
+            class="ui-btn-secondary px-3 py-1 text-sm"
+            @click="billImageModal.open = false"
+          >
+            关闭
+          </button>
+        </div>
+        <p class="text-sm text-slate-700 font-medium shrink-0">
+          当前浏览器不支持直接写入图片剪贴板，请长按下方图片保存或转发给租户，也可点击下方按钮下载图片：
+        </p>
+        <div class="overflow-auto rounded-xl border border-slate-200 bg-slate-50 p-3 ledger-scroll">
+          <img
+            :src="billImageModal.dataUrl"
+            :alt="billImageModal.title"
+            class="max-w-none h-auto block mx-auto shadow-sm bg-white"
+            style="max-height: 220px;"
+          />
+        </div>
+        <div class="flex justify-end gap-2.5 pt-1 shrink-0">
+          <button
+            type="button"
+            class="ui-btn-secondary px-4 py-2 text-sm"
+            @click="billImageModal.open = false"
+          >
+            关闭
+          </button>
+          <a
+            :href="billImageModal.dataUrl"
+            :download="billImageModal.filename"
+            class="ui-btn-primary px-5 py-2 text-sm inline-flex items-center"
+          >
+            下载图片
+          </a>
+        </div>
+      </div>
+    </div>
+
     <WeChatNoticeModal
       :visible="wechatModalVisible"
       :action-text="wechatActionText"
@@ -800,6 +866,7 @@ import { useRouter } from 'vue-router'
 import { apiDownload, apiRequest, authState } from '@/api/client'
 import WeChatNoticeModal from '@/components/WeChatNoticeModal.vue'
 import { useAdaptiveTableZoom } from '@/utils/adaptiveTableZoom'
+import { buildSingleBillTableSpec, copyOrPreviewBillImage } from '@/utils/billSlipImage'
 import { useDeviceLayout } from '@/utils/device'
 import { pickInitialBuilding, saveSelectedBuildingId } from '@/utils/userPrefs'
 import {
@@ -1501,6 +1568,36 @@ async function copyWeChatBill(r) {
     showMsg(`已复制 ${r.room_number} 房微信账单文字，可直接粘贴发给租户`)
   } catch {
     window.prompt('请长按复制以下微信账单：', text)
+  }
+}
+
+const billImageModal = reactive({
+  open: false,
+  title: '',
+  dataUrl: '',
+  filename: '',
+})
+
+async function copyBillImage(r) {
+  try {
+    const spec = buildSingleBillTableSpec({
+      row: r,
+      year: year.value,
+      month: month.value,
+      enabledFeeNames: sheet.value?.enabled_fee_names || [],
+      roundDisplay: roundDisplay.value,
+    })
+    const res = await copyOrPreviewBillImage(spec)
+    if (res.copied) {
+      showMsg(`已复制 ${r.room_number} 房账单表格图片，可直接粘贴发给租户`)
+    } else {
+      billImageModal.title = `${r.room_number} 房 ${year.value}.${month.value} 账单表格图片`
+      billImageModal.dataUrl = res.dataUrl
+      billImageModal.filename = res.filename
+      billImageModal.open = true
+    }
+  } catch (err) {
+    showMsg(err?.message || '生成账单图片失败', 'error')
   }
 }
 
