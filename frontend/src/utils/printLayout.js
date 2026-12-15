@@ -21,13 +21,13 @@ export function computeDetailedSlipMetrics({
   const usableMm = isLandscape ? 190 : 273
   const cutGapMm = isLandscape ? 5.2 : 4.6
 
-  const headerPt = Number((baseHdrPt * scale).toFixed(2))
+  const headerPt = baseHdrPt
   const dataPt = Number((baseDataPt * scale).toFixed(2))
 
-  // Keep cell heights stable for small adjustments so 13/8 slips per page never jitter;
-  // expand row height proportionally beyond 115% and shrink slipsPerPage to guarantee zero A4 overflow.
+  // Keep headers fixed; keep data cell height stable for small adjustments so 13/8 slips per page never jitter,
+  // and expand ONLY data row height proportionally beyond 115% while shrinking slipsPerPage to guarantee zero A4 overflow.
   const rowGrow = scale <= 1.15 ? 1 : scale / 1.15
-  const headerMm = Number((baseHdrMm * rowGrow).toFixed(2))
+  const headerMm = baseHdrMm
   const dataMm = Number((baseDataMm * rowGrow).toFixed(2))
 
   const slipTotalMm = headerMm + dataMm + (showCutSpacing ? cutGapMm : 0)
@@ -54,10 +54,11 @@ export function buildSummaryPrintPages({
   const usableMm = isLandscape ? 191 : 278
 
   const rowScale = Number((0.35 + 0.65 * scale).toFixed(3))
-  const titleMm = Number((6.6 * rowScale).toFixed(2))
-  const titlePt = Number((10.5 * scale).toFixed(2))
-  const headerMm = Number((6.4 * rowScale).toFixed(2))
-  const headerPt = Number((9.5 * scale).toFixed(2))
+  const titleMm = 6.6
+  const titlePt = 10.5
+  const headerMm = 6.4
+  const headerPt = 9.5
+  const totalLabelPt = 10.5
   const roomMm = Number((8.0 * rowScale).toFixed(2))
   const roomPt = Number((13.5 * scale).toFixed(2))
   const totalMm = Number((8.6 * rowScale).toFixed(2))
@@ -161,6 +162,7 @@ export function buildSummaryPrintPages({
       titlePt,
       headerMm,
       headerPt,
+      totalLabelPt,
       roomMm,
       roomPt,
       totalMm,

@@ -56,13 +56,13 @@
           </button>
         </div>
 
-        <!-- Font Size Stepper + Presets -->
-        <div class="relative inline-flex items-center gap-1 select-none">
-          <span class="text-sm font-semibold text-slate-700 mr-0.5 whitespace-nowrap">字号</span>
+        <!-- Numeric Font Size Stepper + Presets (headers stay fixed) -->
+        <div class="relative inline-flex items-center gap-1 select-none" title="仅调节表格内数字大小，表头字号保持不变">
+          <span class="text-sm font-semibold text-slate-700 mr-0.5 whitespace-nowrap">数字字号</span>
           <button
             type="button"
             class="w-7 h-8 rounded-lg border border-slate-300 bg-white hover:bg-slate-100 text-base font-bold leading-none text-slate-700 transition-colors"
-            title="缩小打印字号"
+            title="缩小打印数字字号（表头不变）"
             @click="adjustFontScale(-0.1)"
           >
             −
@@ -70,7 +70,7 @@
           <button
             type="button"
             class="min-w-[70px] px-2 h-8 rounded-lg border border-slate-300 bg-white hover:bg-slate-100 text-xs font-mono font-semibold text-ink inline-flex items-center justify-between gap-1 transition-colors"
-            title="点击选择打印字号比例"
+            title="点击选择打印数字字号比例（表头字号保持不变）"
             @click.stop="fontMenuOpen = !fontMenuOpen"
           >
             <span>{{ Math.round(fontScale * 100) }}%</span>
@@ -79,7 +79,7 @@
           <button
             type="button"
             class="w-7 h-8 rounded-lg border border-slate-300 bg-white hover:bg-slate-100 text-base font-bold leading-none text-slate-700 transition-colors"
-            title="放大打印字号"
+            title="放大打印数字字号（表头不变）"
             @click="adjustFontScale(0.1)"
           >
             +
@@ -520,8 +520,8 @@
                               <th>房租总计</th>
                             </template>
                             <template v-else-if="item.type === 'total'">
-                              <td>总计</td>
-                              <td :class="isNegativeMoney(item.total_cents, roundDisplay) ? 'slip-neg' : ''">
+                              <td class="summary-total-label">总计</td>
+                              <td class="summary-total-val" :class="isNegativeMoney(item.total_cents, roundDisplay) ? 'slip-neg' : ''">
                                 {{ formatMoneyCents(item.total_cents, roundDisplay) }}
                               </td>
                             </template>
@@ -777,6 +777,7 @@ const summaryCssVars = computed(() => {
     '--sum-room-pt': `${m.roomPt}pt`,
     '--sum-total-h': `${m.totalMm}mm`,
     '--sum-total-pt': `${m.totalPt}pt`,
+    '--sum-total-label-pt': `${m.totalLabelPt}pt`,
   }
 })
 
@@ -1147,9 +1148,16 @@ onUnmounted(() => {
 .summary-total-row td {
   background-color: #FFFFFF;
   font-weight: 700;
-  font-size: var(--sum-total-pt, 13.5pt);
   height: var(--sum-total-h, 8.6mm);
   line-height: 1.1;
+}
+
+.summary-total-label {
+  font-size: var(--sum-total-label-pt, 10.5pt);
+}
+
+.summary-total-val {
+  font-size: var(--sum-total-pt, 13.5pt);
 }
 
 @media print {
