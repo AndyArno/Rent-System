@@ -1,9 +1,9 @@
-export const PRINT_FONT_PRESETS = [0.8, 0.9, 1.0, 1.1, 1.2, 1.3, 1.4]
+export const PRINT_FONT_PRESETS = [0.7, 0.8, 0.9, 1.0, 1.1, 1.2, 1.3, 1.4]
 
 export function clampPrintFontScale(value) {
   const n = Number(value)
   if (!Number.isFinite(n)) return 1.0
-  return Math.round(Math.min(1.5, Math.max(0.7, n)) * 100) / 100
+  return Math.round(Math.min(1.5, Math.max(0.65, n)) * 100) / 100
 }
 
 export function computeDetailedSlipMetrics({
@@ -53,18 +53,32 @@ export function buildSummaryPrintPages({
   const colsPerPage = isLandscape ? 5 : 4
   const usableMm = isLandscape ? 191 : 278
 
-  const rowScale = Number((0.35 + 0.65 * scale).toFixed(3))
-  const titleMm = 6.6
+  // Keep all header/title/total-label fonts fixed; only scale numeric cells and row heights cleanly.
   const titlePt = 10.5
-  const headerMm = 6.4
   const headerPt = 9.5
   const totalLabelPt = 10.5
-  const roomMm = Number((8.0 * rowScale).toFixed(2))
   const roomPt = Number((13.5 * scale).toFixed(2))
-  const totalMm = Number((8.6 * rowScale).toFixed(2))
   const totalPt = Number((13.5 * scale).toFixed(2))
 
+  const titleMm = scale < 1 ? Number(Math.max(5.2, 6.4 * (0.3 + 0.7 * scale)).toFixed(2)) : 6.4
+  const headerMm = scale < 1 ? Number(Math.max(4.9, 6.2 * (0.25 + 0.75 * scale)).toFixed(2)) : 6.2
+  const roomFactor = scale < 1 ? scale : Number((0.35 + 0.65 * scale).toFixed(3))
+  const roomMm = Number((8.0 * roomFactor).toFixed(2))
+  const totalMm = Number((8.6 * roomFactor).toFixed(2))
+  const gapMm = scale < 1 ? Number(Math.max(2.2, 3.2 * scale).toFixed(2)) : 3.2
+
   const allColumns = []
+  let currentCol = null
+
+  const startFreshCol = () => {
+    if (currentCol && currentCol.segments.length > 0) {
+      allColumns.push(currentCol)
+    }
+    currentCol = {
+      usedMm: 0,
+      segments: [],
+    }
+  }
 
   for (const section of buildingSections) {
     const rows = section?.rows || []
@@ -80,77 +94,94 @@ export function buildSummaryPrintPages({
       .sort((a, b) => a[0] - b[0])
       .map(([floor, floorRooms]) => ({ floor, rooms: floorRooms }))
 
-    let col = {
+    if (!currentCol) {
+      startFreshCol()
+    } else if (currentCol.segments.length > 0) {
+      // Fill remaining blank space below the previous building in the same column whenever
+      // gap + title + header + at least 1 room fits cleanly.
+      const minStartMm = gapMm + titleMm + headerMm + roomMm
+      if (currentCol.usedMm + minStartMm > usableMm) {
+        startFreshCol()
+      }
+    }
+
+    const hasTopGap = currentCol.segments.length > 0
+    let seg = {
       buildingId: section.buildingId,
       buildingName: section.buildingName || '',
       year: section.year,
       month: section.month,
-      isFirstColOfBuilding: true,
       titleText: `${section.buildingName || ''} ${section.year}/${section.month}`.trim(),
+      hasTopGap,
       items: [],
-      usedMm: titleMm,
     }
+    currentCol.segments.push(seg)
+    currentCol.usedMm += (hasTopGap ? gapMm : 0) + titleMm
 
-    const openContinuationCol = () => {
-      allColumns.push(col)
-      col = {
+    const wrapBuildingToNextCol = () => {
+      startFreshCol()
+      const isFirstColOnNewPage = allColumns.length > 0 && allColumns.length % colsPerPage === 0
+      const contTitle = isFirstColOnNewPage
+        ? `${section.buildingName || ''} ${section.year}/${section.month}（续）`.trim()
+        : ''
+      seg = {
         buildingId: section.buildingId,
         buildingName: section.buildingName || '',
         year: section.year,
         month: section.month,
-        isFirstColOfBuilding: false,
-        titleText: '',
+        titleText: contTitle,
+        hasTopGap: false,
         items: [],
-        usedMm: titleMm,
+      }
+      currentCol.segments.push(seg)
+      if (contTitle) {
+        currentCol.usedMm += titleMm
       }
     }
 
     for (const group of floorGroups) {
       // Never orphan a floor header at the bottom of a column without at least 1 room beneath it
-      if (col.usedMm + headerMm + roomMm > usableMm && col.items.length > 0) {
-        openContinuationCol()
+      if (currentCol.usedMm + headerMm + roomMm > usableMm && seg.items.length > 0) {
+        wrapBuildingToNextCol()
       }
-      col.items.push({ type: 'header', floor: group.floor, continued: false })
-      col.usedMm += headerMm
+      seg.items.push({ type: 'header', floor: group.floor, continued: false })
+      currentCol.usedMm += headerMm
 
       for (const room of group.rooms) {
-        if (col.usedMm + roomMm > usableMm && col.items.length > 0) {
-          openContinuationCol()
-          col.items.push({ type: 'header', floor: group.floor, continued: true })
-          col.usedMm += headerMm
+        if (currentCol.usedMm + roomMm > usableMm && seg.items.length > 0) {
+          wrapBuildingToNextCol()
+          seg.items.push({ type: 'header', floor: group.floor, continued: true })
+          currentCol.usedMm += headerMm
         }
-        col.items.push({
+        seg.items.push({
           type: 'room',
           room_id: room.room_id,
           room_number: room.room_number,
           floor: room.floor,
           total_cents: room.total_cents ?? 0,
         })
-        col.usedMm += roomMm
+        currentCol.usedMm += roomMm
       }
     }
 
     const buildingTotalCents = rows.reduce((acc, r) => acc + (r.total_cents || 0), 0)
-    if (col.usedMm + totalMm > usableMm && col.items.length > 0) {
-      openContinuationCol()
+    if (currentCol.usedMm + totalMm > usableMm && seg.items.length > 0) {
+      wrapBuildingToNextCol()
     }
-    col.items.push({
+    seg.items.push({
       type: 'total',
       total_cents: buildingTotalCents,
     })
-    col.usedMm += totalMm
+    currentCol.usedMm += totalMm
+  }
 
-    allColumns.push(col)
+  if (currentCol && currentCol.segments.length > 0) {
+    allColumns.push(currentCol)
   }
 
   const pages = []
   for (let i = 0; i < allColumns.length; i += colsPerPage) {
-    const pageCols = allColumns.slice(i, i + colsPerPage)
-    if (pages.length > 0 && pageCols[0] && !pageCols[0].isFirstColOfBuilding && !pageCols[0].titleText) {
-      const c0 = pageCols[0]
-      c0.titleText = `${c0.buildingName} ${c0.year}/${c0.month}（续）`.trim()
-    }
-    pages.push(pageCols)
+    pages.push(allColumns.slice(i, i + colsPerPage))
   }
 
   return {
@@ -167,6 +198,51 @@ export function buildSummaryPrintPages({
       roomPt,
       totalMm,
       totalPt,
+      gapMm,
     },
+  }
+}
+
+export function computeAutoCompactSummaryScale({
+  buildingSections = [],
+  orientation = 'portrait',
+} = {}) {
+  const base = buildSummaryPrintPages({
+    buildingSections,
+    orientation,
+    fontScale: 1.0,
+  })
+  if (base.pages.length <= 1) {
+    return {
+      scale: 1.0,
+      pages: base.pages.length,
+      totalColumns: base.totalColumns,
+      savesPages: false,
+    }
+  }
+
+  let bestScale = 1.0
+  let bestPages = base.pages.length
+  let bestCols = base.totalColumns
+
+  for (let pct = 98; pct >= 66; pct -= 2) {
+    const scale = pct / 100
+    const res = buildSummaryPrintPages({
+      buildingSections,
+      orientation,
+      fontScale: scale,
+    })
+    if (res.pages.length < bestPages) {
+      bestPages = res.pages.length
+      bestScale = scale
+      bestCols = res.totalColumns
+    }
+  }
+
+  return {
+    scale: bestScale,
+    pages: bestPages,
+    totalColumns: bestCols,
+    savesPages: bestPages < base.pages.length,
   }
 }

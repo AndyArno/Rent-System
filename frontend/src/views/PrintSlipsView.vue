@@ -87,9 +87,18 @@
 
           <div
             v-if="fontMenuOpen"
-            class="absolute top-9 left-8 z-40 w-32 bg-white border border-slate-200 rounded-xl shadow-lg py-1"
+            class="absolute top-9 left-8 z-40 w-44 bg-white border border-slate-200 rounded-xl shadow-lg py-1"
             @click.stop
           >
+            <button
+              v-if="printMode === 'summary'"
+              type="button"
+              class="w-full px-3 py-1.5 text-left text-xs font-semibold flex items-center justify-between border-b border-slate-100 hover:bg-emerald-50 text-ok"
+              @click="applyAutoCompactScale"
+            >
+              <span>✨ 自动省纸拼页</span>
+              <span class="font-mono tabular-nums">{{ Math.round(autoCompactPreview.scale * 100) }}%</span>
+            </button>
             <button
               v-for="preset in fontPresets"
               :key="preset"
@@ -103,6 +112,17 @@
             </button>
           </div>
         </div>
+
+        <!-- 1-Click Page-Fit Compact Button when Summary Mode can fit into fewer A4 pages -->
+        <button
+          v-if="printMode === 'summary' && autoCompactPreview.savesPages && summaryLayout.pages.length > autoCompactPreview.pages"
+          type="button"
+          class="px-3 py-1.5 rounded-xl border border-emerald-400 bg-emerald-50 hover:bg-emerald-100 text-ok text-sm font-bold transition-colors whitespace-nowrap"
+          :title="`自动将数字字号调整为 ${Math.round(autoCompactPreview.scale * 100)}%，把当前合打紧凑排入 ${autoCompactPreview.pages} 页 A4（表头字号不变）`"
+          @click="applyAutoCompactScale"
+        >
+          ✨ 省纸拼至 {{ autoCompactPreview.pages }} 页
+        </button>
 
         <label class="flex items-center gap-1.5 text-sm text-slate-700 cursor-pointer select-none whitespace-nowrap">
           <input v-model="ignoreVacant" type="checkbox" class="w-4 h-4 accent-brand" @change="applyIgnoreVacantToggle" />
@@ -475,10 +495,10 @@
             >
               <div class="no-print flex items-center justify-between text-xs text-slate-700 mb-1.5 px-1">
                 <span class="font-semibold">
-                  第 {{ pageIdx + 1 }} 页 / 共 {{ summaryLayout.pages.length }} 页（简版核对表 · A4 {{ orientation === 'portrait' ? '纵向 4 列' : '横向 5 列' }} · 字号 {{ Math.round(fontScale * 100) }}%）
+                  第 {{ pageIdx + 1 }} 页 / 共 {{ summaryLayout.pages.length }} 页（简版核对表 · A4 {{ orientation === 'portrait' ? '纵向 4 列' : '横向 5 列' }} · 数字字号 {{ Math.round(fontScale * 100) }}%）
                 </span>
                 <span>
-                  每列右侧已预留手写打勾与备注留白 · 每层共用一个表头
+                  多栋自动接排省纸 · 每层共用表头 · 右侧预留手写打勾留白
                 </span>
               </div>
 
@@ -493,47 +513,54 @@
                 >
                   <div
                     v-for="(col, colIdx) in pageCols"
-                    :key="`p${pageIdx}_c${colIdx}_${col.buildingId}`"
+                    :key="`p${pageIdx}_c${colIdx}`"
                     class="summary-col-slot"
                   >
                     <div class="summary-col-box">
-                      <div class="summary-building-title">{{ col.titleText }}</div>
-                      <table class="summary-col-table">
-                        <colgroup>
-                          <col style="width: 44%" />
-                          <col style="width: 56%" />
-                        </colgroup>
-                        <tbody>
-                          <tr
-                            v-for="(item, itemIdx) in col.items"
-                            :key="`p${pageIdx}_c${colIdx}_r${itemIdx}`"
-                            :class="
-                              item.type === 'header'
-                                ? 'summary-header-row'
-                                : item.type === 'total'
-                                  ? 'summary-total-row'
-                                  : 'summary-data-row'
-                            "
-                          >
-                            <template v-if="item.type === 'header'">
-                              <th>房间号</th>
-                              <th>房租总计</th>
-                            </template>
-                            <template v-else-if="item.type === 'total'">
-                              <td class="summary-total-label">总计</td>
-                              <td class="summary-total-val" :class="isNegativeMoney(item.total_cents, roundDisplay) ? 'slip-neg' : ''">
-                                {{ formatMoneyCents(item.total_cents, roundDisplay) }}
-                              </td>
-                            </template>
-                            <template v-else>
-                              <td>{{ item.room_number }}</td>
-                              <td :class="isNegativeMoney(item.total_cents, roundDisplay) ? 'slip-neg' : ''">
-                                {{ formatMoneyCents(item.total_cents, roundDisplay) }}
-                              </td>
-                            </template>
-                          </tr>
-                        </tbody>
-                      </table>
+                      <div
+                        v-for="(seg, segIdx) in col.segments"
+                        :key="`p${pageIdx}_c${colIdx}_s${segIdx}_${seg.buildingId}`"
+                        class="summary-segment"
+                        :class="{ 'summary-segment-gap': seg.hasTopGap }"
+                      >
+                        <div v-if="seg.titleText" class="summary-building-title">{{ seg.titleText }}</div>
+                        <table class="summary-col-table">
+                          <colgroup>
+                            <col style="width: 44%" />
+                            <col style="width: 56%" />
+                          </colgroup>
+                          <tbody>
+                            <tr
+                              v-for="(item, itemIdx) in seg.items"
+                              :key="`p${pageIdx}_c${colIdx}_s${segIdx}_r${itemIdx}`"
+                              :class="
+                                item.type === 'header'
+                                  ? 'summary-header-row'
+                                  : item.type === 'total'
+                                    ? 'summary-total-row'
+                                    : 'summary-data-row'
+                              "
+                            >
+                              <template v-if="item.type === 'header'">
+                                <th>房间号</th>
+                                <th>房租总计</th>
+                              </template>
+                              <template v-else-if="item.type === 'total'">
+                                <td class="summary-total-label">总计</td>
+                                <td class="summary-total-val" :class="isNegativeMoney(item.total_cents, roundDisplay) ? 'slip-neg' : ''">
+                                  {{ formatMoneyCents(item.total_cents, roundDisplay) }}
+                                </td>
+                              </template>
+                              <template v-else>
+                                <td>{{ item.room_number }}</td>
+                                <td :class="isNegativeMoney(item.total_cents, roundDisplay) ? 'slip-neg' : ''">
+                                  {{ formatMoneyCents(item.total_cents, roundDisplay) }}
+                                </td>
+                              </template>
+                            </tr>
+                          </tbody>
+                        </table>
+                      </div>
                     </div>
                   </div>
                 </div>
@@ -568,6 +595,7 @@ import {
   PRINT_FONT_PRESETS,
   buildSummaryPrintPages,
   clampPrintFontScale,
+  computeAutoCompactSummaryScale,
   computeDetailedSlipMetrics,
 } from '@/utils/printLayout'
 
@@ -766,6 +794,20 @@ const summaryLayout = computed(() =>
   })
 )
 
+const autoCompactPreview = computed(() =>
+  computeAutoCompactSummaryScale({
+    buildingSections: summaryBuildingSections.value,
+    orientation: orientation.value,
+  })
+)
+
+function applyAutoCompactScale() {
+  const next = clampPrintFontScale(autoCompactPreview.value.scale)
+  fontScale.value = next
+  saveFontScale(next)
+  fontMenuOpen.value = false
+}
+
 const summaryCssVars = computed(() => {
   const m = summaryLayout.value.metrics
   return {
@@ -778,6 +820,7 @@ const summaryCssVars = computed(() => {
     '--sum-total-h': `${m.totalMm}mm`,
     '--sum-total-pt': `${m.totalPt}pt`,
     '--sum-total-label-pt': `${m.totalLabelPt}pt`,
+    '--sum-gap-h': `${m.gapMm}mm`,
   }
 })
 
@@ -1094,6 +1137,10 @@ onUnmounted(() => {
 /* 82% table width reserves ~18% (~9mm) blank space on the right of EVERY column for pen checkmarks & notes */
 .summary-col-box {
   width: 82%;
+}
+
+.summary-segment-gap {
+  margin-top: var(--sum-gap-h, 3.2mm);
 }
 
 .summary-building-title {
