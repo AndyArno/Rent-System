@@ -1,5 +1,5 @@
 <template>
-  <div class="min-h-screen bg-slate-200/85 print:bg-white flex flex-col">
+  <div class="min-h-screen print:min-h-0 print:block bg-slate-200/85 print:bg-white flex flex-col">
     <!-- Non-printable Top Control Bar -->
     <div class="no-print sticky top-0 z-30 bg-white/95 backdrop-blur-sm border-b border-slate-200 px-4 py-3 shadow-sm shrink-0">
       <div class="w-full flex flex-wrap items-center gap-2.5">
@@ -339,6 +339,10 @@
                 :class="orientation === 'landscape' ? 'a4-paper-landscape' : 'a4-paper-portrait'"
                 :style="detailedCssVars"
               >
+                <div v-if="detailedPageHeaderText" class="detailed-page-header">
+                  {{ detailedPageHeaderText }}
+                </div>
+
                 <!-- Continuous tight black-grid table -->
                 <table
                   v-if="!showCutSpacing"
@@ -597,6 +601,8 @@ import {
   clampPrintFontScale,
   computeAutoCompactSummaryScale,
   computeDetailedSlipMetrics,
+  formatDetailedPageHeader,
+  formatPrintDocumentTitle,
 } from '@/utils/printLayout'
 
 const FONT_SCALE_STORAGE_KEY = 'rent_print_font_scale_v1'
@@ -684,6 +690,14 @@ const printHeaderTitle = computed(() => {
   return `${activeBuildingName.value} ${year.value}.${month.value} 分户打印预览`.trim()
 })
 
+const detailedPageHeaderText = computed(() =>
+  formatDetailedPageHeader({
+    buildingName: activeBuildingName.value,
+    year: year.value,
+    month: month.value,
+  })
+)
+
 let pageStyleEl = null
 function applyPageOrientationStyle() {
   if (!pageStyleEl) {
@@ -691,11 +705,9 @@ function applyPageOrientationStyle() {
     pageStyleEl.id = 'rent-print-page-orientation'
     document.head.appendChild(pageStyleEl)
   }
-  let margin = '8mm 8mm'
-  if (orientation.value === 'portrait') {
-    margin = printMode.value === 'summary' ? '8mm 7mm' : '10mm 8mm'
-  }
-  pageStyleEl.textContent = `@media print { @page { size: A4 ${orientation.value}; margin: ${margin}; } }`
+  // margin: 0 suppresses browser's built-in URL footer & date/title header automatically;
+  // physical safe paper margins are provided by .a4-paper padding in both preview and print.
+  pageStyleEl.textContent = `@page { size: A4 ${orientation.value}; margin: 0; }`
 }
 
 watch([orientation, printMode], applyPageOrientationStyle)
@@ -785,6 +797,27 @@ const summaryBuildingSections = computed(() => {
   }
   return sections
 })
+
+const previousDocumentTitle = typeof document !== 'undefined' ? document.title : '房租管理系统'
+const printDocumentTitle = computed(() =>
+  formatPrintDocumentTitle({
+    printMode: printMode.value,
+    buildingName: activeBuildingName.value,
+    summarySections: summaryBuildingSections.value,
+    year: year.value,
+    month: month.value,
+  })
+)
+
+watch(
+  printDocumentTitle,
+  (nextTitle) => {
+    if (typeof document !== 'undefined' && nextTitle) {
+      document.title = nextTitle
+    }
+  },
+  { immediate: true }
+)
 
 const summaryLayout = computed(() =>
   buildSummaryPrintPages({
@@ -1031,6 +1064,9 @@ onMounted(async () => {
 
 onUnmounted(() => {
   window.removeEventListener('click', closeFontMenu)
+  if (typeof document !== 'undefined') {
+    document.title = previousDocumentTitle || '房租管理系统'
+  }
   if (pageStyleEl) {
     pageStyleEl.remove()
     pageStyleEl = null
@@ -1039,23 +1075,48 @@ onUnmounted(() => {
 </script>
 
 <style scoped>
-/* True A4 physical paper cards for on-screen preview */
+/* True A4 physical paper cards for on-screen preview and @page margin: 0 print output */
 .a4-paper-portrait {
   width: 210mm;
   min-height: 297mm;
-  padding: 10mm 8mm;
+  padding: 6mm 8mm 6mm 8mm;
   box-sizing: border-box;
 }
 
 .a4-paper-portrait.a4-paper-summary {
-  padding: 8mm 7mm;
+  padding: 7mm 7mm 6mm 7mm;
 }
 
 .a4-paper-landscape {
   width: 297mm;
   min-height: 210mm;
-  padding: 8mm 8mm;
+  padding: 5mm 8mm 4.5mm 8mm;
   box-sizing: border-box;
+}
+
+.a4-paper-landscape.a4-paper-summary {
+  padding: 7mm 8mm 6mm 8mm;
+}
+
+.detailed-page-header {
+  height: 5mm;
+  line-height: 5mm;
+  margin-bottom: 1.4mm;
+  font-size: 10.5pt;
+  font-family: "Microsoft YaHei", "SimSun", sans-serif;
+  font-weight: 700;
+  color: #000000;
+  text-align: center;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.a4-paper-landscape .detailed-page-header {
+  height: 4.8mm;
+  line-height: 4.8mm;
+  margin-bottom: 1mm;
+  font-size: 11pt;
 }
 
 .slip-group {
@@ -1212,7 +1273,23 @@ onUnmounted(() => {
   .a4-paper-landscape {
     width: 100% !important;
     min-height: 0 !important;
-    padding: 0 !important;
+    box-sizing: border-box !important;
+  }
+
+  .a4-paper-portrait {
+    padding: 6mm 8mm 6mm 8mm !important;
+  }
+
+  .a4-paper-portrait.a4-paper-summary {
+    padding: 7mm 7mm 6mm 7mm !important;
+  }
+
+  .a4-paper-landscape {
+    padding: 5mm 8mm 4.5mm 8mm !important;
+  }
+
+  .a4-paper-landscape.a4-paper-summary {
+    padding: 7mm 8mm 6mm 8mm !important;
   }
 
   .a4-page-break {

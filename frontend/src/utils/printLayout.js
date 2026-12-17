@@ -246,3 +246,28 @@ export function computeAutoCompactSummaryScale({
     savesPages: bestPages < base.pages.length,
   }
 }
+
+export function formatDetailedPageHeader({ buildingName = '', year, month } = {}) {
+  const name = String(buildingName || '').trim()
+  const ym = year && month ? `${year}/${month}` : ''
+  return [name, ym].filter(Boolean).join(' ')
+}
+
+export function formatPrintDocumentTitle({
+  printMode = 'detailed',
+  buildingName = '',
+  summarySections = [],
+  year,
+  month,
+} = {}) {
+  const ym = year && month ? `${year}/${month}` : ''
+  if (printMode === 'summary') {
+    const names = (summarySections || [])
+      .map((s) => String(s?.buildingName || '').trim())
+      .filter(Boolean)
+    const prefix = names.length > 0 ? names.join('·') : '简版核对表'
+    return [prefix, ym].filter(Boolean).join(' ')
+  }
+  const detailHeader = formatDetailedPageHeader({ buildingName, year, month })
+  return detailHeader || '打印收费条'
+}

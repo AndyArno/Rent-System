@@ -1,5 +1,5 @@
 <template>
-  <div class="min-h-screen bg-page text-ink">
+  <div class="min-h-screen print:min-h-0 bg-page text-ink">
     <template v-if="hideChrome">
       <RouterView />
     </template>

@@ -119,7 +119,12 @@
   .no-print {
     display: none !important;
   }
+  html,
   body {
+    min-height: 0 !important;
+    height: auto !important;
+    margin: 0 !important;
+    padding: 0 !important;
     background: #FFFFFF !important;
     color: #000000 !important;
     -webkit-print-color-adjust: exact !important;
